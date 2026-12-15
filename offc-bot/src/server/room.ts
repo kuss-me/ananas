@@ -5,6 +5,16 @@ import { totalRoyalties } from "../engine/royalties.js";
 import { isComplete, isFoul, scorePair, scoreTable, type PairResult } from "../engine/scoring.js";
 import { emptyBoard, type Board, type RoomSettings } from "../types.js";
 
+// Лёгкий шафл для автоходов (не требует криптостойкости, не нагружает event loop)
+function fastShuffle<T>(arr: T[]): T[] {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 export type Line = "top" | "middle" | "bottom";
 export type Phase = "lobby" | "playing" | "showdown";
 
@@ -397,7 +407,7 @@ export class Room {
     let best: number[] | null = null;
     let bestScore = -1;
     for (let t = 0; t < 1500; t++) {
-      const s = shuffle(idx).slice(0, 13);
+      const s = fastShuffle(idx).slice(0, 13);
       const b: Board = {
         top: s.slice(0, 3).map((i) => p.hand[i]),
         middle: s.slice(3, 8).map((i) => p.hand[i]),
@@ -530,6 +540,7 @@ export class Room {
       serverTime: Date.now(),
       players: this.players.map((p) => {
         const hidden = playing && p.inHand && p.fl && p.id !== forId;
+        const showDisc = p.id === forId || this.phase === "showdown";
         return {
           id: p.id,
           name: p.name,
@@ -542,6 +553,8 @@ export class Room {
           toAct: p.toAct,
           deadline: p.deadline,
           board: hidden ? null : p.board,
+          discards: showDisc ? p.discards : [],
+          discardN: hidden ? 0 : p.discards.length,
         };
       }),
       you: me
