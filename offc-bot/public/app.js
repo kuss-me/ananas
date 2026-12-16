@@ -199,6 +199,16 @@ function lineLabel(cards, cap) {
   return '';
 }
 
+// Прогреваем шрифт заголовков эффектов за кадром: иначе первое появление слова может подвиснуть.
+(() => {
+  const d = document.createElement('div');
+  d.className = 'ff-word';
+  d.textContent = 'ПРОЁБАНО КРАСАВА АХУЕННО';
+  d.style.cssText = 'position:fixed;left:-9999px;top:0;animation:none;font-size:20px';
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 4000);
+})();
+
 // ---------- состояние ----------
 let socket = null;
 let cfg = { botUsername: '', appShortName: '' };
@@ -873,8 +883,15 @@ window.addEventListener('pointercancel', () => {
 });
 
 // ---------- «ПРОЁБАНО»: полноэкранный эффект, когда игрок сломался (фол) ----------
-// Разбитое стекло генерируется каждый раз заново: трещины от точки удара, осколки между ними.
-function glassSvg(W, H) {
+// Разбитое стекло рисуется один раз на canvas (трещины от точки удара и осколки между ними),
+// а анимируется уже готовая картинка: это дёшево и не нагружает телефон.
+function drawGlass(canvas) {
+  const W = VW, H = VH;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
   const rnd = (a, b) => a + Math.random() * (b - a);
   const cx = W * rnd(0.38, 0.62);
   const cy = H * rnd(0.3, 0.5);
@@ -893,73 +910,151 @@ function glassSvg(W, H) {
     });
     P.push(row);
   }
-  const f = (v) => v.toFixed(1);
-  const pt = (q) => f(q[0]) + ' ' + f(q[1]);
-  let shards = '', rays = '', raysShadow = '', rings = '';
+  const poly = (pts) => { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); };
+  // осколки
   for (let i = 0; i < N; i++) {
     const nx = (i + 1) % N;
     for (let k = 0; k <= 5; k++) {
-      const pts = k === 0
-        ? [P[i][0], P[i][1], P[nx][1]]
-        : [P[i][k], P[nx][k], P[nx][k + 1], P[i][k + 1]];
-      const tint = Math.random() < 0.25 ? '140,210,255' : '255,255,255';
-      const alpha = rnd(0.02, 0.15).toFixed(3);
-      const fall = k <= 2 && Math.random() < 0.55;
-      const style = fall ? ` style="--dx:${f(rnd(-40, 40))}px;--dy:${f(rnd(260, 620))}px;--rot:${f(rnd(-60, 60))}deg;--fd:${f(rnd(0.5, 0.9))}s"` : '';
-      shards += `<polygon class="fx-shard${fall ? ' fall' : ''}"${style} points="${pts.map(pt).join(' ')}" fill="rgba(${tint},${alpha})"/>`;
-    }
-    const d = 'M' + P[i].map(pt).join(' L');
-    const delay = (i % 5) * 0.015;
-    rays += `<path class="fx-crack" pathLength="1" style="--cd:${delay}s" d="${d}"/>`;
-    raysShadow += `<path class="fx-crack" pathLength="1" style="--cd:${delay}s" d="${d}"/>`;
-    for (let k = 1; k <= 5; k++) {
-      rings += `<path class="fx-crack thin" pathLength="1" style="--cd:${(0.05 + k * 0.05).toFixed(2)}s" d="M${pt(P[i][k])} L${pt(P[nx][k])}"/>`;
+      poly(k === 0 ? [P[i][0], P[i][1], P[nx][1]] : [P[i][k], P[nx][k], P[nx][k + 1], P[i][k + 1]]);
+      ctx.fillStyle = `rgba(${Math.random() < 0.25 ? '140,210,255' : '255,255,255'},${rnd(0.02, 0.15).toFixed(3)})`;
+      ctx.fill();
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(W)} ${Math.round(H)}" preserveAspectRatio="none">
-    <g>${shards}</g>
-    <g fill="none" stroke="rgba(0,0,0,.55)" stroke-width="3.2" transform="translate(1.5 2)">${raysShadow}</g>
-    <g fill="none" stroke="rgba(255,255,255,.95)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${rays}</g>
-    <g fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.1">${rings}</g>
-    <circle cx="${f(cx)}" cy="${f(cy)}" r="${f(m * 0.03)}" fill="rgba(255,255,255,.85)"/>
-  </svg>`;
+  const rays = (dx, dy) => {
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) P[i].forEach((q, k) => (k ? ctx.lineTo(q[0] + dx, q[1] + dy) : ctx.moveTo(q[0] + dx, q[1] + dy)));
+    ctx.stroke();
+  };
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 3.2; rays(1.5, 2);
+  ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1.7; rays(0, 0);
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const nx = (i + 1) % N;
+    for (let k = 1; k <= 5; k++) { ctx.moveTo(P[i][k][0], P[i][k][1]); ctx.lineTo(P[nx][k][0], P[nx][k][1]); }
+  }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  ctx.beginPath(); ctx.arc(cx, cy, m * 0.03, 0, Math.PI * 2); ctx.fill();
 }
 
-function showFoulFx(mine, names) {
-  const old = document.querySelector('.foulfx');
-  if (old) old.remove();
-  const el = document.createElement('div');
-  el.className = 'foulfx';
-  const sub = mine && names.length === 1 ? 'Фол: вы сломались' : 'Фол: ' + names.map(esc).join(', ');
-  el.innerHTML = `${glassSvg(VW, VH)}<div class="ff-word">ПРОЁБАНО</div><div class="ff-sub">${sub}</div>`;
+// Общая «оболочка» эффекта: живёт не дольше 2 секунд, закрывается тапом по экрану.
+const FX_MS = 2000;
+let fxClose = null;
+function mountFx(el, onClose) {
+  if (fxClose) fxClose(true);
   document.body.appendChild(el);
-  document.body.classList.add('shake');
-  setTimeout(() => document.body.classList.remove('shake'), 500);
-  try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error'); } catch (e) { /* ignore */ }
   let closed = false;
-  const close = () => {
+  const close = (instant) => {
     if (closed) return;
     closed = true;
+    fxClose = null;
+    if (onClose) onClose();
+    if (instant === true) { el.remove(); return; }
     el.classList.add('out');
-    setTimeout(() => el.remove(), 400);
+    setTimeout(() => el.remove(), 300);
   };
+  fxClose = close;
   el.addEventListener('click', (e) => { e.stopPropagation(); close(); });
-  setTimeout(close, 3300);
+  setTimeout(close, FX_MS - 300);
 }
 
-const foulShown = new Set();
-function maybeFoulFx() {
+const plural = (n) => {
+  const a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 15 ? 'очков' : b === 1 ? 'очко' : b >= 2 && b <= 4 ? 'очка' : 'очков';
+};
+const notify = (type) => { try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(type); } catch (e) { /* ignore */ } };
+
+// Фол: «ПРОЁБАНО» и разбитое стекло. Показывается только тому, кто сломался.
+function showFoulFx(delta) {
+  const el = document.createElement('div');
+  el.className = 'foulfx';
+  const sub = delta < 0 ? `Вы сломались: ${fmt(delta)}` : 'Вы сломались';
+  el.innerHTML = `<canvas class="ff-glass"></canvas><div class="ff-word">ПРОЁБАНО</div><div class="ff-sub">${sub}</div>`;
+  drawGlass(el.querySelector('canvas'));
+  mountFx(el);
+  document.body.classList.add('shake');
+  setTimeout(() => document.body.classList.remove('shake'), 500);
+  notify('error');
+}
+
+// Салют: короткие вспышки на канвасе. Частицы считаются по времени кадра, поэтому на 120 Гц
+// не ускоряются. Останавливается вместе с эффектом.
+function fireworks(canvas, ms) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(VW * dpr);
+  canvas.height = Math.round(VH * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const bursts = [0, 120, 300, 480, 700, 950, 1200].map((t, i) => ({
+    t, x: VW * (i === 0 ? 0.5 : rnd(0.12, 0.88)), y: VH * (i === 0 ? 0.3 : rnd(0.1, 0.5)),
+  }));
+  const parts = [];
+  const explode = (x, y) => {
+    const hue = rnd(0, 360);
+    for (let i = 0; i < 56; i++) {
+      const ang = (i / 56) * Math.PI * 2 + rnd(0, 0.15);
+      const sp = rnd(3, 8.8);
+      parts.push({ x, y, px: x, py: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 0, max: rnd(38, 62), h: hue + rnd(-25, 25) });
+    }
+  };
+  let raf = 0, idx = 0, last = performance.now();
+  const t0 = last;
+  const step = (now) => {
+    const dt = Math.min(3, (now - last) / 16.67);
+    last = now;
+    const el = now - t0;
+    while (idx < bursts.length && el >= bursts[idx].t) { explode(bursts[idx].x, bursts[idx].y); idx++; }
+    ctx.clearRect(0, 0, VW, VH);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const q of parts) {
+      q.life += dt;
+      q.px = q.x; q.py = q.y;
+      q.vx *= Math.pow(0.97, dt);
+      q.vy = q.vy * Math.pow(0.97, dt) + 0.07 * dt;
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      const al = 1 - q.life / q.max;
+      if (al <= 0) continue;
+      ctx.strokeStyle = `hsla(${q.h},100%,62%,${al.toFixed(2)})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(q.px, q.py); ctx.lineTo(q.x, q.y); ctx.stroke();
+    }
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life >= parts[i].max) parts.splice(i, 1);
+    if (el < ms) raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(raf);
+}
+
+const WIN_WORDS = ['КРАСАВА!', 'АХУЕННО!', 'ЛЕГЕНДА!', 'ИМБА!', 'ЖЁСТКО!', 'ЗАБРАЛ!'];
+function showWinFx(delta) {
+  const word = WIN_WORDS[Math.floor(Math.random() * WIN_WORDS.length)];
+  const size = Math.min(15, 130 / word.length).toFixed(1);
+  const el = document.createElement('div');
+  el.className = 'foulfx winfx';
+  el.innerHTML = `<canvas class="ff-canvas"></canvas><div class="ff-word win" style="font-size:min(${size}vw,19vh)">${word}</div><div class="ff-sub">${fmt(delta)} ${plural(delta)}</div>`;
+  const stop = fireworks(el.querySelector('canvas'), FX_MS - 100);
+  mountFx(el, stop);
+  notify('success');
+}
+
+// Решает, что показать именно этому игроку: фол, победа или ничего.
+const fxShown = new Set();
+function maybeResultFx() {
   if (!st || !me || st.phase !== 'showdown' || !st.result) return;
   const key = st.code + '|' + st.result.hand;
-  if (foulShown.has(key)) return;
-  foulShown.add(key);
-  if (foulShown.size > 50) foulShown.delete(foulShown.values().next().value);
-  const fouled = st.result.players.filter((p) => p.foul);
-  if (!fouled.length) return;
-  const mine = fouled.some((p) => p.id === me.id);
-  const names = fouled.map((p) => (p.id === me.id ? 'вы' : p.name));
+  if (fxShown.has(key)) return;
+  fxShown.add(key);
+  if (fxShown.size > 50) fxShown.delete(fxShown.values().next().value);
+  const mineRes = st.result.players.find((p) => p.id === me.id);
+  if (!mineRes) return;
   // небольшая пауза: сначала все успевают увидеть вскрытые карты
-  setTimeout(() => showFoulFx(mine, names), 500);
+  if (mineRes.foul) setTimeout(() => showFoulFx(mineRes.delta), 500);
+  else if (mineRes.delta > 0) setTimeout(() => showWinFx(mineRes.delta), 500);
 }
 
 // ---------- подключение ----------
@@ -1009,7 +1104,7 @@ function connect() {
       ui.busy = false;
     }
     render();
-    maybeFoulFx();
+    maybeResultFx();
   });
   socket.on('left', () => {
     st = null;
