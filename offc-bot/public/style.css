@@ -285,12 +285,12 @@ button{font:inherit;color:inherit}
 .fx-shard.fall{animation:shardIn .2s .12s forwards,shardFall 1.1s ease-in var(--fd,.6s) forwards}
 @keyframes shardIn{to{opacity:1}}
 @keyframes shardFall{to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0}}
-.ff-word{position:relative;z-index:1;font:900 min(19vw,22vh)/1 Impact,"Arial Black","Helvetica Neue",Arial,sans-serif;
+.ff-word{position:relative;z-index:1;white-space:nowrap;max-width:96vw;font:900 min(15vw,19vh)/1 Impact,"Arial Black","Helvetica Neue",Arial,sans-serif;
   letter-spacing:-.02em;color:#ff2d3d;-webkit-text-stroke:2px #fff;paint-order:stroke fill;
   text-shadow:0 6px 0 #7a0010,0 0 34px rgba(255,45,61,.85);transform:rotate(-6deg);
   animation:ffslam .5s cubic-bezier(.2,1.6,.3,1) .3s both}
 @keyframes ffslam{from{opacity:0;transform:rotate(-14deg) scale(3.2)}to{opacity:1;transform:rotate(-6deg) scale(1)}}
-.ff-sub{position:absolute;left:0;right:0;top:calc(50% + min(14vw,13vh));z-index:1;text-align:center;font-size:17px;font-weight:800;color:#fff;
+.ff-sub{position:absolute;left:0;right:0;top:calc(50% + min(11vw,11vh));z-index:1;text-align:center;font-size:17px;font-weight:800;color:#fff;
   text-shadow:0 2px 6px rgba(0,0,0,.8);animation:fadein .3s 1s both}
 @keyframes shake{0%,100%{transform:none}15%{transform:translate(-8px,4px)}30%{transform:translate(7px,-5px)}45%{transform:translate(-5px,-3px)}60%{transform:translate(4px,4px)}80%{transform:translate(-2px,1px)}}
 body.shake #app{animation:shake .45s ease-out}
