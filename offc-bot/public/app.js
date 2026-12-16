@@ -22,7 +22,18 @@ const rankStr = (r) => (r <= 10 ? String(r) : RANKS[r]);
 const cs = (c) => c.r + c.s;
 const LINES = ['top', 'middle', 'bottom'];
 const CAP = { top: 3, middle: 5, bottom: 5 };
-const EMOJIS = ['👍', '😂', '😮', '😡', '🔥', '👏', '😎', '🤝'];
+const EMOJIS = ['👍', '😂', '😮', '😡', '🔥', '👏', '😎', '🤝', '🖕', '💩', '🤡', '😈', '💀', '🤬', '😭', '🍀'];
+const THEMES = [
+  { id: 'green', name: 'Классика' }, { id: 'blue', name: 'Синий' }, { id: 'red', name: 'Бордо' },
+  { id: 'purple', name: 'Фиолет' }, { id: 'black', name: 'Графит' }, { id: 'pink', name: 'Розовый' },
+  { id: 'gold', name: 'Золото' }, { id: 'teal', name: 'Бирюза' }, { id: 'glass', name: 'Стекло' },
+  { id: 'joints', name: 'Косяки' }, { id: 'crackers', name: 'Петарды' },
+];
+const THEME_KEY = 'ofc_theme';
+function loadTheme() {
+  try { const t = localStorage.getItem(THEME_KEY); if (THEMES.some((x) => x.id === t)) return t; } catch (e) { /* нет хранилища */ }
+  return 'green';
+}
 const CATN = ['Старшая', 'Пара', '2 пары', 'Сет', 'Стрит', 'Флеш', 'Фулл', 'Каре', 'Стр.-флеш'];
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -195,7 +206,7 @@ let me = null;
 let st = null;
 let offset = 0;
 let joinCode = '';
-const ui = { modal: null, emoji: false, selected: null, busy: false, online: false, codeInput: '' };
+const ui = { modal: null, emoji: false, selected: null, busy: false, online: false, codeInput: '', theme: loadTheme() };
 const form = { maxPlayers: 2, fantasyland: true, turnTimerSec: 60, series: true, scoring: 'standard', pointValue: 1 };
 let pend = { sig: '', place: [] };
 const seen = new Set();
@@ -330,6 +341,7 @@ function headerHtml(stat) {
     <button class="chip glass code-chip" data-act="share">#${st.code} ⤴</button>
     <div class="grow stat">${stat || ''}</div>
     <button class="chip glass" data-act="emoji-toggle">😊</button>
+    <button class="chip glass" data-act="themes">🎨</button>
     <button class="chip glass" data-act="rules">?</button></div>`;
 }
 
@@ -548,6 +560,14 @@ function modalHtml() {
       <div class="actions" style="margin-top:14px"><button class="btn primary" data-act="close">Понятно</button></div>
     </div></div>`;
   }
+  if (ui.modal === 'themes') {
+    return `<div class="overlay light" data-k="m-themes" data-act="close"><div class="modal glass" data-stop="1">
+      <h2>Тема стола</h2>
+      <div class="themes">${THEMES.map((t) => `<button class="th${t.id === ui.theme ? ' on' : ''}" data-act="theme" data-id="${t.id}"><span class="pv theme-${t.id}"></span>${t.name}</button>`).join('')}</div>
+      <div class="hint" style="margin-top:10px">Тема меняет только ваш вид стола, у соперников свой.</div>
+      <div class="actions" style="margin-top:14px"><button class="btn primary" data-act="close">Готово</button></div>
+    </div></div>`;
+  }
   if (ui.modal === 'leave') {
     return `<div class="overlay" data-k="m-leave" data-act="close"><div class="modal glass" data-stop="1">
       <h2>Выйти из комнаты?</h2>
@@ -602,6 +622,8 @@ function doRender() {
   if (drag && drag.moved) { pendingRender = true; return; }
   pendingRender = false;
   fresh = [];
+  const themeCls = 'theme-' + ui.theme;
+  if (root.className !== themeCls) root.className = themeCls;
   if (st && st.handNo !== lastHandNo) { lastHandNo = st.handNo; seen.clear(); }
 
   let html;
@@ -710,6 +732,12 @@ function act(name, el) {
     case 'copy-link': copyText(inviteLink(st.code)); break;
     case 'start':
       socket.emit('room:start', {}, (res) => { if (!res || !res.ok) toast((res && res.error) || 'Не удалось начать'); });
+      break;
+    case 'themes': ui.modal = 'themes'; render(); break;
+    case 'theme':
+      ui.theme = el.dataset.id;
+      try { localStorage.setItem(THEME_KEY, ui.theme); } catch (e) { /* ignore */ }
+      render();
       break;
     case 'emoji-toggle': ui.emoji = !ui.emoji; render(); break;
     case 'emoji':
@@ -844,6 +872,96 @@ window.addEventListener('pointercancel', () => {
   doRender();
 });
 
+// ---------- «ПРОЁБАНО»: полноэкранный эффект, когда игрок сломался (фол) ----------
+// Разбитое стекло генерируется каждый раз заново: трещины от точки удара, осколки между ними.
+function glassSvg(W, H) {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const cx = W * rnd(0.38, 0.62);
+  const cy = H * rnd(0.3, 0.5);
+  const N = 15;
+  const m = Math.min(W, H);
+  const radii = [0.05, 0.11, 0.2, 0.33, 0.52, 0.85, 2.4].map((f) => f * m);
+  const P = [];
+  for (let i = 0; i < N; i++) {
+    const a = ((i + rnd(-0.28, 0.28)) / N) * Math.PI * 2;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const row = [[cx, cy]];
+    radii.forEach((R) => {
+      const r = R * rnd(0.88, 1.12);
+      const j = rnd(-0.06, 0.06) * R;
+      row.push([cx + dx * r - dy * j, cy + dy * r + dx * j]);
+    });
+    P.push(row);
+  }
+  const f = (v) => v.toFixed(1);
+  const pt = (q) => f(q[0]) + ' ' + f(q[1]);
+  let shards = '', rays = '', raysShadow = '', rings = '';
+  for (let i = 0; i < N; i++) {
+    const nx = (i + 1) % N;
+    for (let k = 0; k <= 5; k++) {
+      const pts = k === 0
+        ? [P[i][0], P[i][1], P[nx][1]]
+        : [P[i][k], P[nx][k], P[nx][k + 1], P[i][k + 1]];
+      const tint = Math.random() < 0.25 ? '140,210,255' : '255,255,255';
+      const alpha = rnd(0.02, 0.15).toFixed(3);
+      const fall = k <= 2 && Math.random() < 0.55;
+      const style = fall ? ` style="--dx:${f(rnd(-40, 40))}px;--dy:${f(rnd(260, 620))}px;--rot:${f(rnd(-60, 60))}deg;--fd:${f(rnd(0.5, 0.9))}s"` : '';
+      shards += `<polygon class="fx-shard${fall ? ' fall' : ''}"${style} points="${pts.map(pt).join(' ')}" fill="rgba(${tint},${alpha})"/>`;
+    }
+    const d = 'M' + P[i].map(pt).join(' L');
+    const delay = (i % 5) * 0.015;
+    rays += `<path class="fx-crack" pathLength="1" style="--cd:${delay}s" d="${d}"/>`;
+    raysShadow += `<path class="fx-crack" pathLength="1" style="--cd:${delay}s" d="${d}"/>`;
+    for (let k = 1; k <= 5; k++) {
+      rings += `<path class="fx-crack thin" pathLength="1" style="--cd:${(0.05 + k * 0.05).toFixed(2)}s" d="M${pt(P[i][k])} L${pt(P[nx][k])}"/>`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(W)} ${Math.round(H)}" preserveAspectRatio="none">
+    <g>${shards}</g>
+    <g fill="none" stroke="rgba(0,0,0,.55)" stroke-width="3.2" transform="translate(1.5 2)">${raysShadow}</g>
+    <g fill="none" stroke="rgba(255,255,255,.95)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${rays}</g>
+    <g fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.1">${rings}</g>
+    <circle cx="${f(cx)}" cy="${f(cy)}" r="${f(m * 0.03)}" fill="rgba(255,255,255,.85)"/>
+  </svg>`;
+}
+
+function showFoulFx(mine, names) {
+  const old = document.querySelector('.foulfx');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.className = 'foulfx';
+  const sub = mine && names.length === 1 ? 'Фол: вы сломались' : 'Фол: ' + names.map(esc).join(', ');
+  el.innerHTML = `${glassSvg(VW, VH)}<div class="ff-word">ПРОЁБАНО</div><div class="ff-sub">${sub}</div>`;
+  document.body.appendChild(el);
+  document.body.classList.add('shake');
+  setTimeout(() => document.body.classList.remove('shake'), 500);
+  try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error'); } catch (e) { /* ignore */ }
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 400);
+  };
+  el.addEventListener('click', (e) => { e.stopPropagation(); close(); });
+  setTimeout(close, 3300);
+}
+
+const foulShown = new Set();
+function maybeFoulFx() {
+  if (!st || !me || st.phase !== 'showdown' || !st.result) return;
+  const key = st.code + '|' + st.result.hand;
+  if (foulShown.has(key)) return;
+  foulShown.add(key);
+  if (foulShown.size > 50) foulShown.delete(foulShown.values().next().value);
+  const fouled = st.result.players.filter((p) => p.foul);
+  if (!fouled.length) return;
+  const mine = fouled.some((p) => p.id === me.id);
+  const names = fouled.map((p) => (p.id === me.id ? 'вы' : p.name));
+  // небольшая пауза: сначала все успевают увидеть вскрытые карты
+  setTimeout(() => showFoulFx(mine, names), 500);
+}
+
 // ---------- подключение ----------
 function showEmoji(id, e) {
   const el = document.querySelector(`[data-pid="${id}"]`);
@@ -891,6 +1009,7 @@ function connect() {
       ui.busy = false;
     }
     render();
+    maybeFoulFx();
   });
   socket.on('left', () => {
     st = null;
