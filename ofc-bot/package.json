@@ -1,0 +1,18 @@
+{
+  "name": "ananas-poker",
+  "version": "2.4.0",
+  "private": true,
+  "description": "ANANAS Telegram Poker",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/dev.js",
+    "test": "node --test tests/engine.test.js tests/ai23.test.js tests/integration.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

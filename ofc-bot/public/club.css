@@ -1,0 +1,26 @@
+.club24{
+  width:min(94vw,520px);max-height:min(86dvh,780px);margin:auto;
+  padding:0 18px 22px;overflow:auto;overscroll-behavior:contain;
+  background:radial-gradient(ellipse at top left,#29385a,#101728 65%);
+  color:#f2f6ff;border:1px solid #ffffff30;border-radius:26px;
+  box-shadow:0 28px 80px #0009;overflow-wrap:anywhere
+}
+.club24::backdrop{background:#050a18c9;backdrop-filter:blur(8px)}
+.club24 .head24,.club24 form,.identity24{display:flex;align-items:center;gap:10px}
+.club24 .head24{position:sticky;top:0;padding:14px 0;justify-content:space-between;background:#19243a;z-index:1}
+.club24 section{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.club24 h3{margin:14px 0 2px;font-size:16px}
+.club24 article,.club24 details,.badge24{padding:12px 14px;border:1px solid #ffffff12;background:#ffffff09;border-radius:16px;font-size:14px}
+.club24 details+details{margin-top:8px}
+.club24 small{display:block;color:#b8c5dd;font-size:12px;line-height:1.55;margin-top:3px}
+.club24 summary{cursor:pointer;font-weight:650}
+.club24 input,.profile21 .grow{min-width:0}
+.club24 input{width:100%;border-radius:14px;border:1px solid #ffffff26;background:#070e20;color:white;padding:12px;font-size:16px}
+.club24 .btn,.profile21 .btn{width:auto;flex-shrink:0}
+.club24 [role=log]{height:clamp(110px,43dvh,410px);overflow:auto}
+.club24 [role=log] article{margin:6px 12% 6px 0}
+.club24 [role=log] .own24{margin:6px 0 6px 12%;background:#11675177}
+.club24 .earned{color:#65f0c5;border-color:#65f0c54a}
+.club24 output{color:#ffcb85;font-size:13px}
+@media(max-width:420px){.profile21 .version21{display:none}.tools22{gap:4px}.tools22 .btn{padding:8px}}
+

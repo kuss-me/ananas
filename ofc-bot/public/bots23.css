@@ -1,0 +1,232 @@
+
+/* ANANAS 2.3 */
+
+.ai-quick23{
+  padding:15px 18px;
+  width:100%;
+  display:flex;
+  gap:14px;
+  justify-content:flex-start;
+  text-align:left;
+  border-radius:21px;
+  border:1px solid #a38bff32;
+  background:
+    linear-gradient(
+      130deg,
+      #8063de25,
+      #42669615
+    );
+}
+
+.ai-quick23 .ai-icon23{
+  display:grid;
+  place-items:center;
+  width:43px;
+  height:43px;
+  flex:none;
+  border-radius:15px;
+  font-size:23px;
+  background:#ffffff0e;
+  border:1px solid #ffffff14;
+}
+
+.ai-quick23 b{
+  display:block;
+  font-size:16px;
+}
+
+.ai-quick23 small{
+  display:block;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:400;
+  margin-top:4px;
+}
+
+.bots-button23{
+  color:#c7b2ff;
+  background:#9973ff12!important;
+  border-color:#a27cff30!important;
+}
+
+.bot-summary23{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:9px;
+}
+
+.bot-summary23>div{
+  display:grid;
+  justify-items:center;
+  gap:5px;
+  padding:15px 5px;
+  border-radius:18px;
+  background:#ffffff06;
+  border:1px solid #ffffff0e;
+}
+
+.bot-summary23 small{
+  font-size:12px;
+  color:var(--muted);
+}
+
+.bot-summary23 b{
+  font-size:24px;
+}
+
+.levels23{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+
+.level23{
+  min-height:54px;
+  padding:12px 8px;
+  border:1px solid #ffffff13;
+  border-radius:17px;
+  background:#ffffff07;
+  color:#cfd6ee;
+  font-weight:650;
+  text-align:center;
+  cursor:pointer;
+}
+
+.level23.selected23{
+  color:white;
+  background:
+    linear-gradient(
+      135deg,
+      #827bff38,
+      #9360e025
+    );
+  border-color:#a1a4ff94;
+  box-shadow:
+    0 0 16px #8067ff17,
+    inset 0 1px 0 #ffffff1a;
+}
+
+.bot-avatar23{
+  background:
+    linear-gradient(
+      135deg,
+      #545f86,
+      #252b48
+    )!important;
+  font-size:19px!important;
+}
+
+.bot-seat23 .info21{
+  background:
+    linear-gradient(
+      145deg,
+      #30334f,
+      #161c32
+    );
+}
+
+.empty-bots23{
+  display:grid;
+  justify-items:center;
+  gap:10px;
+  padding:24px;
+  border-radius:20px;
+  border:1px dashed #ffffff20;
+  background:#ffffff04;
+  color:var(--muted);
+  text-align:center;
+}
+
+.empty-bots23>div{
+  font-size:35px;
+}
+
+.hand-label23{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:6px;
+  padding:11px 13px;
+  border-radius:15px;
+  background:
+    linear-gradient(
+      120deg,
+      #40c9a313,
+      #4f9eac0b
+    );
+  border:1px solid #64dfba25;
+}
+
+.hand-label23 span{
+  color:#b2c7ce;
+  font-size:12px;
+}
+
+.hand-label23 strong{
+  font-size:14px;
+  font-weight:750;
+  color:#74efc0;
+}
+
+.card.winning23{
+  outline:2px solid #ffdb74;
+  box-shadow:
+    0 0 13px #ffcf6480,
+    0 3px 12px #0004;
+  animation:win-card23 1.2s ease-in-out infinite;
+}
+
+@keyframes win-card23{
+
+  0%,100%{
+    box-shadow:
+      0 0 10px #ffcf6450,
+      0 3px 12px #0004;
+  }
+
+  50%{
+    box-shadow:
+      0 0 22px #ffcf6490,
+      0 3px 12px #0004;
+  }
+}
+
+@media(max-width:390px){
+
+  .tools22{
+    gap:5px;
+  }
+
+  .tools22 .btn{
+    padding:9px 8px;
+    font-size:11px;
+  }
+
+  .level23{
+    font-size:13px;
+    padding:10px 5px;
+  }
+
+  .bot-avatar23{
+    font-size:15px!important;
+  }
+}
+
+@media(min-width:900px){
+
+  .ai-quick23:hover{
+    border-color:#ad97ff60;
+    background:#957dff20;
+  }
+
+  .level23:hover{
+    border-color:#ad97ff55;
+  }
+
+  .bot-seat23 .bot-avatar23{
+    font-size:24px!important;
+  }
+}
+
+/* END ANANAS CSS 23 */
