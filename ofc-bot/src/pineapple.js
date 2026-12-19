@@ -12,6 +12,9 @@ function begin(room) {
   if(room.players.some(x=>!x.online))
     throw Error('Дождитесь подключения всех игроков');
 
+  if(room.settings.wallet&&room.players.some(x=>x.stack<=0))
+    throw Error('Для новой раздачи игрок без фишек должен выйти из-за стола');
+
   room.phase='playing';
   room.deck=deck();
   room.street=0;
@@ -139,6 +142,26 @@ function royalties(values) {
     (b[0]===8&&b[1]===14?25:bottom);
 }
 
+// Settle net OFC points once. When a loser runs out of chips, distribute
+// the actual pot proportionally, breaking tied remainders after the button.
+function settle(points,stacks,rate,button){
+  const chips=points.map((v,i)=>v<0?-Math.min(-v*rate,stacks[i]):0);
+  const pot=-chips.reduce((a,b)=>a+b,0);
+  const weight=points.reduce((a,b)=>a+Math.max(0,b),0);
+  if(!weight) return chips;
+  const winners=[];
+  let left=pot;
+  for(const [i,n] of points.entries()){
+    if(n<=0) continue;
+    chips[i]=Math.floor(pot*n/weight);
+    left-=chips[i];
+    winners.push({i,remainder:pot*n%weight,order:(i-button-1+points.length)%points.length});
+  }
+  winners.sort((a,b)=>b.remainder-a.remainder||a.order-b.order);
+  for(let i=0;i<left;i++) chips[winners[i].i]++;
+  return chips;
+}
+
 function finish(room) {
   const p=room.players;
 
@@ -174,15 +197,20 @@ function finish(room) {
     }
   }
 
+  const chips=room.settings.wallet
+    ?settle(hands.map(h=>h.delta),p.map(x=>x.stack),room.settings.pointValue,room.button)
+    :null;
   room.result={
     winners:p.map((x,i)=>{
       const h=hands[i];
 
       x.score+=h.delta;
+      if(chips) x.stack+=chips[i];
 
       return {
         name:x.name,
         amount:h.delta,
+        ...(chips?{chips:chips[i]}:{}),
         label:h.foul?'Фол':'Роялти: '+h.royalty
       };
     })
@@ -200,6 +228,7 @@ function view(room,id) {
       photo:x.photo,
       online:x.online,
       score:x.score,
+      stack:x.stack,
       board:x.board,
       done:x.done,
       cards:x.id===id?x.cards||[]:[],
@@ -208,4 +237,4 @@ function view(room,id) {
   };
 }
 
-module.exports={begin,action,automatic,view};
+module.exports={begin,action,automatic,view,settle};

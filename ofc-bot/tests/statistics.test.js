@@ -53,3 +53,32 @@ test('Профиль · обновление старой базы, статис
     }finally{store.close()}
   }
 });
+
+test('Ананас на балансе · цена очка, лимит потери и пропорциональный раздел',()=>{
+  const {settle}=require('../src/pineapple');
+  assert.deepEqual(settle([8,-8],[200,200],5,0),[40,-40]);
+  assert.deepEqual(settle([-6,6],[12,80],5,0),[-12,12]);
+  assert.deepEqual(settle([-9,6,3],[10,70,30],4,0),[-10,7,3]);
+  assert.deepEqual(settle([-1,-3,4],[1,8,90],4,1),[-1,-8,9]);
+  assert.deepEqual(settle([1,1,-2],[12,12,1],1,0),[0,1,-1]);
+  assert.deepEqual(settle([0,0],[100,100],10,0),[0,0]);
+});
+
+test('Ананас · четыре уровня ботов завершают партии вдвоём и втроём',()=>{
+  const {choose}=require('../src/ofc-bot');
+  const engine=require('../src/pineapple');
+  for(const level of ['easy','normal','hard','expert']){
+    for(const n of [2,3]){
+      const r={players:Array.from({length:n},(_,i)=>({id:String(i),online:true,score:0})),
+        settings:{royalties:true},button:-1,handNo:0};
+      engine.begin(r);
+      for(let i=0;i<5*n;i++){
+        const player=r.players[r.turn];
+        const moves=choose(player.board,player.cards,level,true);
+        engine.action(r,player.id,{moves});
+      }
+      assert.equal(r.phase,'result');
+      assert.equal(r.players.reduce((sum,p)=>sum+p.score,0),0);
+    }
+  }
+});

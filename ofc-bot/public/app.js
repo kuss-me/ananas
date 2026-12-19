@@ -132,7 +132,7 @@ function send(event,data={}) {
             toast('Нужно '+res.buyIn+' фишек. Доступно '+res.available);
             return resolve(false);
           }
-          if(!confirm('Игра на балансе. Взять за стол '+res.buyIn+' виртуальных фишек из '+res.available+'? Остаток вернётся при выходе.'))
+          if(!confirm((res.pointValue?'Ананас · фишек за очко: '+res.pointValue+'. ':'Холдем. ')+'Взять за стол '+res.buyIn+' виртуальных фишек из '+res.available+'? Остаток вернётся при выходе.'))
             return resolve(false);
           return resolve(send('join',{...data,acceptTable:res.table,acceptStack:res.buyIn}));
         }
@@ -244,7 +244,7 @@ function createScreen() {
     </div>
 
     <div class="muted">
-      ${walletMode?'Холдем · Фишки берутся с баланса. Только живые игроки, без докупок.':hold?"Texas Hold'em":'Китайский покер'}
+      ${walletMode?(hold?'Холдем · Только живые игроки, без докупок.':'Ананас · Проиграть можно только фишки за столом. При нехватке фишек выигрыш делится пропорционально очкам.'):hold?"Texas Hold'em":'Китайский покер'}
     </div>
 
     <form id="creator" class="form">
@@ -254,6 +254,8 @@ function createScreen() {
 
       ${input('max','Количество мест',hold?6:3,2,hold?10:3)}
 
+      ${!hold&&walletMode?input('stack','Вход с баланса',1000,10,10000000)+
+        input('pointValue','Фишек за одно очко',1,1,100000):''}
       ${hold?`
         <div class="tabs">
           <button type="button" data-action="quick">Быстрая</button>
@@ -364,6 +366,7 @@ function lobby() {
     <div class="glass pad">
       <h3>${s.game==='holdem'?"Texas Hold'em":'Pineapple OFC'}</h3>
 
+      ${s.pointValue?`<span class="tag">Вход · ${s.stack}</span><span class="tag">Фишек за очко · ${s.pointValue}</span>`:''}
       <span class="tag">До ${s.max} игроков</span>
       <span class="tag">${s.timer?s.timer+' сек':'Без таймера'}</span>
 
@@ -507,8 +510,9 @@ const caps={top:3,middle:5,bottom:5};
 function pineappleBoard(p,mine) {
   return `<div class="ofc-board ${mine?'':'small-cards'}">
     <div class="row">
-      <b>${esc(p.name)}</b>
+      <b>${isBot23(p.id)?'🤖 ':''}${esc(p.name)}</b>
       <span>${p.score>0?'+':''}${p.score}</span>
+      ${state.settings.pointValue?`<span class="tag">${p.stack} фиш.</span>`:''}
       ${state.turnId===p.id?'●':''}
     </div>
 
@@ -539,8 +543,8 @@ function pineappleTable() {
   const mine=state.players.find(x=>x.id===me.id);
 
   return `<div class="ofc-table">
-    <div class="center muted">
-      Раздача №${state.handNo} · Улица ${state.street+1}/5
+    <div class="round44">№${state.handNo} · Улица ${state.street+1}/5
+      ${mine.discards?.length?`<span>Сброс · ${mine.discards.map(c=>(ranks[c.r]||c.r)+suits[c.s]).join(' ')}</span>`:''}
     </div>
 
     <div class="ofc-opponents">
@@ -550,10 +554,7 @@ function pineappleTable() {
 
     ${pineappleBoard(mine,true)}
 
-    ${mine.discards?.length?`
-      <div class="small-cards cards">
-        <small>Сброс</small>${cards(mine.discards)}
-      </div>`:''}
+
   </div>`;
 }
 
@@ -563,7 +564,7 @@ function pineappleControls() {
   if(state.turnId!==me.id) {
     const p=state.players.find(x=>x.id===state.turnId);
 
-    return `<div class="center">
+    return `<div class="center waiting44">
       Ходит ${esc(p?.name)} · <span data-timer></span>
     </div>`;
   }
@@ -571,7 +572,7 @@ function pineappleControls() {
   const need=state.street===0?5:2;
 
   return `
-    <div class="row between">
+    <div class="row between place44">
       <b>Расставьте ${placed.length}/${need}</b>
       <span class="timer" data-timer></span>
     </div>
@@ -605,7 +606,7 @@ function results() {
         <div class="row between">
           <b>${esc(x.name)}</b>
           <b class="${x.amount>=0?'positive':'negative'}">
-            ${x.amount>0?'+':''}${x.amount}
+            ${x.amount>0?'+':''}${x.amount}${x.chips!=null?' очк. · '+signed22(x.chips)+' фиш.':''}
           </b>
         </div>
 
@@ -619,7 +620,9 @@ function results() {
     ${hold&&mine.stack===0&&state.settings.rebuy?
       btn('Докупить '+state.settings.stack,'rebuy','green'):''}
 
-    ${state.host===me.id?
+    ${state.settings.pointValue&&state.players.some(p=>p.stack===0)?
+      '<div class="muted">Участнику без фишек нужно выйти. Для продолжения за столом должны остаться хотя бы двое.</div>':
+      state.host===me.id?
       btn('Новая раздача','start','primary'):''}
   `;
 }
@@ -636,16 +639,7 @@ function table() {
       ${state.phase==='result'?results():
         hold?holdemControls():pineappleControls()}
 
-      <div class="emoji-row">
-        ${emojis.map(e=>
-          `<button data-action="emoji" data-e="${e}">${e}</button>`
-        ).join('')}
-      </div>
-
-      <div class="muted center">
-        ${awaitingLeave?'Выход после завершения раздачи':
-          hold?"Texas Hold'em":'Pineapple OFC'}
-      </div>
+      ${awaitingLeave?'<div class="muted center">Выход после завершения раздачи</div>':''}
 
     </div>
   </div>`;
@@ -669,6 +663,9 @@ function render() {
   else if(screen==='rules') content=rules();
   else content=home();
 
+  app.classList.toggle('playing44',!!state&&state.phase!=='lobby');
+  app.classList.toggle('pine44',state?.settings.game==='pineapple');
+  app.classList.toggle('result44',state?.phase==='result');
   app.innerHTML=header()+
     (!online?'<div class="offline">Переподключение…</div>':'')+
     content;
@@ -864,8 +861,12 @@ document.addEventListener('submit',async e=>{
   const data=Object.fromEntries(form.entries());
 
   data.game=game;
-  data.wallet=walletMode&&game==='holdem';
-  if(data.wallet&&!confirm('Взять за стол '+data.stack+' виртуальных фишек с баланса?')) return;
+  data.wallet=walletMode;
+  if(data.wallet&&Number(data.pointValue)>Number(data.stack)){
+    toast('Цена очка не может превышать сумму входа');
+    return;
+  }
+  if(data.wallet&&!confirm('Взять за стол '+data.stack+' виртуальных фишек с баланса?'+(data.pointValue?' Фишек за очко: '+data.pointValue:''))) return;
   data.approval=form.has('approval');
 
   for(const k of ['auto','rebuy','royalties'])
@@ -967,6 +968,7 @@ async function boot() {
     });
 
     socket.on('credited',club24.credited);
+    socket.on('rating:reset',()=>toast('Ваш рейтинг обнулён'));
     socket.on('chat',club24.receive);
     socket.on('left',()=>{
       club24.close();
@@ -1152,6 +1154,7 @@ function header(){
 
       ${btn(icon21('share'),'share','icon-button',
         'aria-label="Пригласить"')}
+      ${me.admin?'<button class="btn small owner44" data-club="owner">Админка</button>':''}
 
     </header>`;
   }
@@ -1160,7 +1163,7 @@ function header(){
 
     <div class="brand21">
 
-      <div class="logo21">🍍</div>
+      <button type="button" class="logo21" id="fruit44" aria-label="Ананас">🍍</button>
 
       <div class="wordmark">
         ANANAS
@@ -1169,6 +1172,7 @@ function header(){
 
     </div>
 
+    ${me.admin?'<button class="btn small owner44" data-club="owner">Админка</button>':''}
     ${btn(icon21('settings'),'preferences','icon-button',
       'aria-label="Настройки"')}
 
@@ -2141,15 +2145,15 @@ function toolbar22(){
 
   return `
     <div class="tools22">
-      ${state.settings.wallet?' <span class="badge22">На балансе</span>':''}
+      ${state.settings.wallet?`<span class="badge22">На балансе${state.settings.pointValue?' · за очко '+state.settings.pointValue:''}</span>`:''}
+      <button class="btn small" data-club="reactions" aria-label="Реакции">☺</button>
       <button class="btn small" data-club="chat">Чат</button>
       <button class="btn small" data-club="profile">Профиль</button>
-
-      ${button22('📊 Сессия','stats','small')}
+      ${button22('Сессия','stats','small')}
 
       ${host22()?
         button22(
-          '👑 Управление'+(requests?' · '+requests:''),
+          'Управление'+(requests?' · '+requests:''),
           'admin',
           'small admin22'
         ):''}
@@ -2260,7 +2264,7 @@ function statsText22(){
     const result=state.settings.game==='holdem'&&
       state.phase==='playing'&&!p.left?
       'стек '+p.stack+', в банке '+p.committed:
-      signed22(p.result);
+      signed22(p.result)+(state.settings.pointValue?' очк. · '+signed22(p.stack-p.initial)+' фиш.':'');
 
     lines.push(p.name+': '+result);
   }
@@ -2296,7 +2300,7 @@ function statsPane22(){
           ${running?
             `<span class="muted">В игре</span>`:
             `<strong class="${p.result>=0?'positive':'negative'}">
-              ${signed22(p.result)}
+              ${signed22(p.result)}${state.settings.pointValue?' очк. · '+signed22(p.stack-p.initial)+' фиш.':''}
             </strong>`}
 
         </div>
@@ -2443,7 +2447,7 @@ function adminPane22(){
               `data-id="${esc(p.id)}" ${playing?'disabled':''}`
             ):''}
 
-          ${p.id!==me.id?
+          ${p.id!==me.id&&!isBot23(p.id)?
             button22(
               'Передать права',
               'transfer',
@@ -2536,6 +2540,50 @@ function passwordPane22(){
   `;
 }
 
+// Keep the sheet mounted while a turn changes. Inputs retain their live values.
+function updateSheet44(layer,content){
+  const markup=`<div class="sheet-top22">
+    <div class="handle22"></div>${button22('✕','close','small')}
+  </div>${content}`;
+  let sheet=layer.querySelector('.sheet22');
+  if(!sheet||layer.dataset.pane!==pane22){
+    layer.dataset.pane=pane22;
+    layer.innerHTML='<div class="overlay22"><div class="sheet22" role="dialog" aria-modal="true">'+markup+'</div></div>';
+    return;
+  }
+  const next=document.createElement('template');
+  next.innerHTML=markup;
+  const scroll=sheet.scrollTop;
+  const oldRules=sheet.querySelector('#admin-form22')?.closest('details');
+  const newRules=next.content.querySelector('#admin-form22')?.closest('details');
+  if(oldRules&&newRules){
+    oldRules.querySelector('[type=submit]').disabled=newRules.querySelector('[type=submit]').disabled;
+    // A settings form can move when the hint above it appears or disappears.
+    newRules.dataset.preserve='rules';
+  }
+  const elements=Array.from(next.content.children);
+  elements.forEach((elem,i)=>{
+    const current=sheet.children[i];
+    if(elem.dataset.preserve==='rules'){
+      if(oldRules!==current)sheet.insertBefore(oldRules,current||null);
+      return;
+    }
+    if(!current){sheet.append(elem);return}
+    if(current===oldRules){sheet.insertBefore(elem,current);return}
+    if(current.isEqualNode(elem))return;
+    if(current.matches('.member22')&&elem.matches('.member22')){
+      const a=current.querySelector('.grow'),b=elem.querySelector('.grow');
+      if(a&&b&&a.querySelector('b')?.textContent===b.querySelector('b')?.textContent){
+        a.innerHTML=b.innerHTML;
+        if(current.isEqualNode(elem))return;
+      }
+    }
+    current.replaceWith(elem);
+  });
+  while(sheet.children.length>elements.length)sheet.lastElementChild.remove();
+  sheet.scrollTop=scroll;
+}
+
 function paneRender22(){
 
   let layer=document.getElementById('layer22');
@@ -2569,26 +2617,7 @@ function paneRender22(){
       statsPane22():
       passwordPane22();
 
-  const previous=layer.querySelector('.sheet22')?.scrollTop||0;
-
-  layer.innerHTML=`
-    <div class="overlay22">
-
-      <div class="sheet22">
-
-        <div class="sheet-top22">
-          <div class="handle22"></div>
-          ${button22('✕','close','small')}
-        </div>
-
-        ${content}
-
-      </div>
-
-    </div>
-  `;
-
-  layer.querySelector('.sheet22').scrollTop=previous;
+  updateSheet44(layer,content);
 }
 
 render=function(){
@@ -2603,14 +2632,6 @@ render=function(){
   }
 
   if(!pane22) return;
-
-  const editing=document.activeElement?.closest(
-    '#admin-form22,#join-form22'
-  );
-
-  if(editing&&
-    ((pane22==='admin'&&host22())||
-      (pane22==='password'&&!state))) return;
 
   if(state&&pane22==='password') pane22='';
 
@@ -2929,15 +2950,12 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4.2')
+    .replace('v2.2','v2.4.4')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
-
-  if(game!=='holdem')
-    return original;
 
   return original.replace(
     '<div class="glass join21">',
-    `<button type="button" class="btn walletPlay" data-action="wallet-screen">♠　Игра на балансе</button>
+    `<button type="button" class="btn walletPlay" data-action="wallet-screen">${game==="holdem"?"♠":"🍍"}　Игра на балансе</button>
     <button type="button"
       class="btn ai-quick23"
       data-b23="quick">
@@ -2961,8 +2979,7 @@ toolbar22=function(){
 
   const previous=previousToolbar23();
 
-  if(!host22()||state?.settings.wallet||
-     state?.settings?.game!=='holdem')
+  if(!host22()||state?.settings.wallet)
     return previous;
 
   return previous.replace(
@@ -2970,7 +2987,7 @@ toolbar22=function(){
     `<div class="tools22">
 
       ${botButton23(
-        '🤖 Боты · '+(state.bots23?.length||0),
+        'Боты',
         'open',
         'small bots-button23'
       )}
@@ -3026,7 +3043,7 @@ function botPanel23(){
 
   const max=state.settings.max;
 
-  const free=max-state.players.length;
+  const free=state.settings.game==='pineapple'&&state.phase!=='lobby'?0:max-state.players.length;
 
   const playing=state.phase==='playing';
 
@@ -3095,7 +3112,7 @@ function botPanel23(){
             <b>${esc(p.name)}</b>
 
             <div class="muted">
-              ${p.stack.toLocaleString('ru-RU')} фишек
+              ${state.settings.game==='pineapple'?signed22(p.score)+' очк.':p.stack.toLocaleString('ru-RU')+' фишек'}
             </div>
 
           </div>
@@ -3150,13 +3167,13 @@ function botPanel23(){
 }
 
 function quickPanel23(){
+  const pine=game==='pineapple';
 
   return `
     <h2>🤖 Игра с ботами</h2>
 
     <div class="muted">
-      Создайте тренировочный стол.
-      Виртуальные фишки действуют только в этой комнате.
+      ${pine?'Ананас':'Холдем'} · Тренировка без изменения баланса и рейтинга.
     </div>
 
     <h3>Сложность</h3>
@@ -3165,8 +3182,9 @@ function quickPanel23(){
 
     <form class="form" id="quick-form23">
 
-      ${input('count23','Количество ботов',3,1,9)}
+      ${input('count23','Количество ботов',pine?1:3,1,pine?2:9)}
 
+      ${pine?checkbox('royalties23','Учитывать роялти'): `
       ${input('stack23','Стартовый стек',1000,10,10000000)}
 
       <div class="grid2">
@@ -3175,7 +3193,7 @@ function quickPanel23(){
 
         ${input('bb23','Большой блайнд',10,1,200000)}
 
-      </div>
+      </div>`}
 
       ${input('timer23','Время хода',30,0,120)}
 
@@ -3215,35 +3233,7 @@ paneRender22=function(){
     document.body.appendChild(layer);
   }
 
-  const previous=layer.querySelector('.sheet22')
-    ?.scrollTop||0;
-
-  const content=pane22==='bots23'?
-    botPanel23():
-    quickPanel23();
-
-  layer.innerHTML=`
-
-    <div class="overlay22">
-
-      <div class="sheet22">
-
-        <div class="sheet-top22">
-
-          <div class="handle22"></div>
-
-          ${botButton23('✕','close','small')}
-
-        </div>
-
-        ${content}
-
-      </div>
-
-    </div>
-  `;
-
-  layer.querySelector('.sheet22').scrollTop=previous;
+  updateSheet44(layer,pane22==='bots23'?botPanel23():quickPanel23());
 };
 
 document.addEventListener('click',async e=>{
@@ -3397,8 +3387,8 @@ document.addEventListener('submit',async e=>{
 
   const created=await send('create',{
 
-    game:'holdem',
-
+    game,
+    royalties:form.has('royalties23'),
     title:'Тренировка с ботами',
 
     max:count+1,

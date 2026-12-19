@@ -1,0 +1,150 @@
+/* Compact, viewport-sized game surfaces. Menus scroll independently. */
+#app.playing44{
+  height:100dvh;min-height:0;display:flex;flex-direction:column;
+  padding:calc(6px + env(safe-area-inset-top)) clamp(6px,1.8vw,22px) calc(7px + env(safe-area-inset-bottom));
+  gap:6px
+}
+.playing44 .table-top21,.playing44 .tools22,.playing44 .pause22{margin:0 auto;flex:none}
+.playing44 .tools22{gap:5px;width:100%}
+.playing44 .pause22{padding:3px 8px;font-size:12px}
+.playing44 .table-layout{
+  flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;gap:12px;
+}
+.playing44 .arena21{height:100%;min-height:0;align-self:center;max-height:820px}
+.playing44 .dock{
+  width:100%;padding:14px;gap:9px;min-width:0;max-height:100%;overflow:auto;
+  overscroll-behavior:contain;align-self:center;margin:0
+}
+.playing44 .dock .row{gap:6px}
+.playing44 .bank22{margin:0;padding:5px 9px}
+.playing44 .dock .move-label21{display:none}
+.playing44 .table-top21 .icon-button{width:37px;height:37px;min-height:37px;padding:6px}
+.playing44 .tools22 .btn,.playing44 .tools22 .badge22{
+  min-height:33px;padding:6px 10px;font-size:13px;border-radius:12px;line-height:1.15
+}
+.tools22 [data-club=reactions]{font-size:20px!important;color:#ffda8b}
+.tools22 [data-club=chat]{color:#86e6cf}
+.owner44.btn{width:auto;color:#ffda8b;border:1px solid #ffda8b38;background:#ffca5610}
+.rating44{padding:12px;border:1px solid #9aabff35;border-radius:15px;background:#8195ff0e}
+.rating44 .btn,#people42>.btn{margin-top:10px}
+#people42{margin-top:10px}
+#resetRating44{color:#ffacbb;border:1px solid #ffacbb55;background:#ffacbb10}
+.reactions44{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.reactions44 button{border:1px solid #ffffff24;background:#ffffff09;border-radius:16px;padding:13px 0;font-size:28px}
+.reactions44 button:active{background:#ffffff30;transform:scale(.94)}
+.club24:has(.reactions44){width:min(94vw,360px)}
+body:has(.overlay22),body:has(dialog[open]){overflow:hidden}
+.sheet22{overflow-anchor:none}
+.sheet22 .sheet-top22{position:sticky;top:0;z-index:3;pointer-events:none}
+.sheet22 .sheet-top22 button{pointer-events:auto;background:#243250}
+.sheet22 .handle22{pointer-events:none}
+#fruit44{padding:0;cursor:pointer}
+#fruit44:active{transform:scale(.9)}
+/* Two rows of opponents and hero share the actual available table height. */
+.playing44 .ofc-table{
+  container-type:size;min-width:0;min-height:0;align-self:stretch;
+  grid-template-rows:20px minmax(0,2fr) minmax(0,3fr);grid-template-columns:minmax(0,1fr);
+  border-width:3px;border-radius:21px;padding:5px;gap:4px
+}
+.round44{display:flex;align-items:center;justify-content:center;gap:16px;font-size:12px;color:#dcf6ec}
+.playing44 .ofc-opponents{min-width:0;justify-content:center;align-items:stretch;gap:4px}
+.playing44 .ofc-board{
+  min-height:0;align-content:center;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto repeat(3,minmax(0,1fr));gap:2px
+}
+.playing44 .ofc-opponents .ofc-board{width:49%;padding:3px;max-width:380px}
+.playing44 .ofc-opponents .ofc-board:only-child{width:90%}
+.playing44 .ofc-board .row{height:20px;gap:5px;min-width:0;font-size:12px}
+.playing44 .ofc-board .row span{flex:none}
+.playing44 .ofc-board .row .tag{font-size:10px;padding:2px 4px;margin:0}
+.playing44 .ofc-board button.line{
+  width:min(100%,500px);height:100%;align-items:center;gap:clamp(2px,1cqw,7px);padding:0;
+}
+.playing44 .ofc-board:not(.small-cards) .card{
+  width:clamp(21px,min(16cqw,calc(13.5cqh - 12px)),71px);font-size:clamp(11px,5cqh,27px);
+  border-radius:6px
+}
+.playing44 .ofc-board.small-cards .line{gap:2px}
+.playing44 .ofc-board.small-cards .card{
+  width:clamp(12px,min(8.35cqw,calc(9cqh - 10px)),43px);
+  font-size:clamp(8px,min(3.35cqw,calc(3.9cqh - 4px)),18px);border-radius:4px
+}
+.playing44 .ofc-board.small-cards button{pointer-events:none}
+.playing44 .ofc-board:not(.small-cards) .line.armed{outline:1px solid #ecd18d;outline-offset:-1px}
+.playing44 .dock .card{width:clamp(30px,min(11.5vw,6.6dvh),55px);font-size:clamp(14px,2.7dvh,23px)}
+.playing44 .dock .cards{margin:0;justify-content:center}
+.playing44.result44 .dock .player-row{padding:4px 8px;margin:0;font-size:13px}
+.playing44.result44 .dock .player-row .muted{font-size:11px}
+.playing44.result44 .dock h3{margin:0;font-size:14px}
+@media(max-width:899px) and (orientation:portrait), (max-width:649px){
+  .playing44 .table-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:6px}
+  .playing44 .dock{padding:8px 10px;gap:5px;max-height:41dvh;border-radius:18px}
+  .playing44 .dock .actions .btn,.playing44 .dock .btn{min-height:36px;padding:7px 4px;font-size:13px}
+  .playing44 .dock .actions .btn.small,.playing44 .dock .btn.small{min-height:29px;padding:5px 4px}
+  .playing44 .dock #raiseAmount{min-height:32px;height:32px;font-size:16px;padding:3px}
+  .playing44 .dock input[type=range]{margin:0;padding:0;min-height:20px;height:20px}
+  .playing44 .tools22{gap:3px}
+  .playing44 .tools22 .btn,.playing44 .tools22 .badge22{padding:5px 6px;font-size:11.5px;min-height:30px}
+  .playing44 .table-top21{gap:4px}
+  .playing44 .table-top21 .room-title21{line-height:1.14;font-size:14px}
+  .playing44 .owner44{padding:5px;font-size:11px}
+  .playing44 .bank22{font-size:12px;padding:2px 6px}
+  .playing44 .dock .row{font-size:13px}
+  .playing44 .dock .row b{font-size:13px}
+  .playing44 .player21{scale:.91}
+  .playing44 .arena21.crowded21 .player21{scale:.84}
+  .playing44.result44 .dock{gap:3px;padding:5px 9px}
+  .playing44.result44 .dock .player-row{padding:2px 6px;line-height:1.2}
+  .playing44.result44 .dock .player-row .row{min-height:0}
+  .playing44.result44 .dock h3{display:none}
+}
+@media(min-width:650px) and (max-width:899px) and (orientation:landscape){
+ .playing44 .table-layout{grid-template-columns:minmax(0,1fr) 235px}
+ .playing44 .dock{padding:8px;gap:5px}
+}
+@media(max-width:430px){
+  .header{gap:4px}
+  .header .wordmark{font-size:16px;letter-spacing:1.4px}
+  .header .wordmark small{font-size:8px;letter-spacing:2px}
+  .header .brand21{gap:6px}
+  .header .owner44{padding:8px;font-size:12px}
+  .header .logo21{width:39px;height:39px}
+}
+@media(max-height:700px){
+  #app.playing44{gap:3px}
+  .playing44 .ofc-board .row{font-size:10px;height:15px}
+  .playing44 .ofc-board.small-cards .card{flex-direction:row;width:min(8.2cqw,32px);height:min(6.7cqh,22px);font-size:clamp(8px,2.9cqh,11px);letter-spacing:-.7px}
+  .playing44 .player21{scale:.78}
+  .playing44 .table-caption21,.playing44 .street21{display:none}
+}
+@media(max-height:480px) and (orientation:landscape){
+  .playing44 .table-layout{gap:5px}
+  .playing44 .tools22 .btn{padding:2px 6px;min-height:25px;font-size:11px}
+  .playing44 .ofc-table{grid-template-rows:14px minmax(0,2fr) minmax(0,3fr);padding:3px}
+  .playing44 .ofc-board:not(.small-cards) .card{width:min(13cqw,11cqh);font-size:4cqh}
+  .playing44 .ofc-board .row{height:12px}
+  .playing44 .dock .actions .btn{padding:6px;min-height:30px}
+}
+
+@media(max-width:899px){
+  #app:has(.home21){padding-top:calc(8px + env(safe-area-inset-top))}
+  #app:has(.home21) .header{margin-bottom:9px;min-height:42px}
+  .home21,.home-main21,.home-side21{gap:9px}
+  .home21 .profile21{padding:9px 13px}
+  .home21 .profile21 .avatar{width:37px;height:37px}
+  .home21 .tabs button{min-height:36px;padding:7px}
+  .home21 .showcase21{min-height:clamp(96px,16dvh,155px);align-items:flex-start;padding:12px 16px}
+  .home21 .showcase21 h1{font-size:clamp(19px,5.6vw,26px);margin:0 0 7px}
+  .home21 .game-description21{font-size:11px;max-width:61%}
+  .home21 .floating-cards21{position:absolute;right:9%;height:auto;margin:0}
+  .home21 .floating-cards21 .card{width:clamp(36px,11vw,60px);height:auto;font-size:18px;border-radius:7px;margin:0 -4px}
+  .home21 .game-badge21,.home-side21>.glass.pad,.home21 .menu-tile small{display:none}
+  .home-side21>.btn{padding:11px 14px;min-height:45px}
+  .home21 .join21{padding:6px}
+  .home21 .join21 input,.home21 .join21 .btn{min-height:38px;padding:8px 10px}
+  .home21 .menu-tile{min-height:43px;align-items:center;justify-content:center;flex-direction:row;gap:6px;padding:9px}
+  .home21 .menu-tile strong{font-size:13px}
+  .home21 .menu-tile .icon21{width:17px;height:17px}
+  .home21 .ai-icon23{height:30px;width:30px;font-size:18px}
+}
+.sheet22 .sheet-top22{top:-15px;background:#1e2943;padding:6px 0}

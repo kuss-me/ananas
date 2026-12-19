@@ -19,15 +19,18 @@ async function openPostgres(connection){
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ananas_profiles(
       id text PRIMARY KEY, name text NOT NULL, photo text NOT NULL, joined bigint NOT NULL);
+    ALTER TABLE ananas_profiles ADD COLUMN IF NOT EXISTS rating integer NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS ananas_credits(
       ref text PRIMARY KEY,admin text NOT NULL,player text NOT NULL,
       amount bigint NOT NULL CHECK(amount>0),at bigint NOT NULL);
+    ALTER TABLE ananas_credits ADD COLUMN IF NOT EXISTS direction integer NOT NULL DEFAULT 1 CHECK(direction IN (-1,1));
     ALTER TABLE IF EXISTS ananas_hands ADD COLUMN IF NOT EXISTS wallet integer NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS ananas_rooms(code text PRIMARY KEY, snapshot text NOT NULL);
     CREATE TABLE IF NOT EXISTS ananas_hands(
       seq bigserial PRIMARY KEY, room text NOT NULL, num integer NOT NULL,
       player text NOT NULL, game text NOT NULL, delta bigint NOT NULL,
       details text NOT NULL,wallet integer NOT NULL DEFAULT 0, UNIQUE(room,num,player));
+    ALTER TABLE ananas_hands ADD COLUMN IF NOT EXISTS chips bigint;
     ALTER TABLE ananas_hands ADD COLUMN IF NOT EXISTS ranks text;
     CREATE INDEX IF NOT EXISTS ananas_recent ON ananas_hands(player,seq DESC);
     CREATE TABLE IF NOT EXISTS ananas_writer(id int PRIMARY KEY, generation bigint NOT NULL);
@@ -66,26 +69,32 @@ async function openPostgres(connection){
     },
     async balances(){
       return (await pool.query(`SELECT player,sum(amount)::float8 balance FROM (
-        SELECT player,amount FROM ananas_credits UNION ALL
-        SELECT player,delta FROM ananas_hands WHERE wallet=1
+        SELECT player,amount*direction amount FROM ananas_credits UNION ALL
+        SELECT player,coalesce(chips,delta) FROM ananas_hands WHERE wallet=1
       ) ledger GROUP BY player`)).rows;
+    },
+    async resetRating(id,expected){
+      await tail;
+      const result=await pool.query(`UPDATE ananas_profiles SET rating=0
+        WHERE id=$2 AND rating=$3 AND EXISTS(${guard})`,[generation,id,expected]);
+      return result.rowCount;
     },
     async search(q){
       await tail;
-      return (await pool.query(`SELECT id,name FROM ananas_profiles
+      return (await pool.query(`SELECT id,name,rating FROM ananas_profiles
         WHERE strpos(id,$1)>0 OR strpos(lower(name),lower($1))>0
         ORDER BY (id=$1) DESC,joined DESC LIMIT 20`,[q])).rows;
     },
-    async credit(ref,admin,id,amount){
+    async adjust(ref,admin,id,amount,direction){
       await tail;
-      const result=await pool.query(`INSERT INTO ananas_credits(ref,admin,player,amount,at)
-        SELECT $2,$3,p.id,$4::bigint,$5::bigint FROM ananas_profiles p
+      const result=await pool.query(`INSERT INTO ananas_credits(ref,admin,player,amount,at,direction)
+        SELECT $2,$3,p.id,$4::bigint,$5::bigint,$7::integer FROM ananas_profiles p
         CROSS JOIN (${guard}) g WHERE p.id=$6 ON CONFLICT(ref) DO NOTHING`,
-        [generation,ref,admin,amount,Date.now(),id]);
+        [generation,ref,admin,amount,Date.now(),id,direction]);
       return result.rowCount;
     },
     identify(u){
-      queue(`INSERT INTO ananas_profiles SELECT $2,$3,$4,$5::bigint FROM (${guard}) g
+      queue(`INSERT INTO ananas_profiles(id,name,photo,joined) SELECT $2,$3,$4,$5::bigint FROM (${guard}) g
         ON CONFLICT(id) DO UPDATE SET name=excluded.name,photo=excluded.photo`,
         [generation,u.id,u.name,u.photo,Date.now()]);
     },
@@ -93,18 +102,24 @@ async function openPostgres(connection){
       const {timer,botTimer23,requests,...data}=r;
       const hands=[];
       if(r.phase==='result'&&r.archived!==r.handNo){
-        archive(r,{run(room,num,player,game,delta,details,ranks,wallet){
-          hands.push({room,num,player,game,delta,details,ranks,wallet});
+        archive(r,{run(room,num,player,game,delta,details,ranks,wallet,chips,rating){
+          hands.push({room,num,player,game,delta,details,ranks,wallet,chips,rating});
         }});
         data.archived=r.archived=r.handNo;
       }
       const snapshot=JSON.stringify({...data,requests:[...requests]});
       // One atomic statement for room state and all private history records.
-      queue(`WITH writer AS (${guard}), history AS (
-        INSERT INTO ananas_hands(room,num,player,game,delta,details,ranks,wallet)
-        SELECT h.* FROM writer CROSS JOIN jsonb_to_recordset($4::jsonb)
-          AS h(room text,num integer,player text,game text,delta bigint,details text,ranks text,wallet integer)
-        ON CONFLICT(room,num,player) DO NOTHING)
+      queue(`WITH writer AS (${guard}), entries AS (
+        SELECT * FROM jsonb_to_recordset($4::jsonb) AS h(room text,num integer,player text,
+          game text,delta bigint,details text,ranks text,wallet integer,chips bigint,rating integer)
+      ), history AS (
+        INSERT INTO ananas_hands(room,num,player,game,delta,details,ranks,wallet,chips)
+        SELECT room,num,player,game,delta,details,ranks,wallet,chips FROM writer CROSS JOIN entries
+        ON CONFLICT(room,num,player) DO NOTHING RETURNING player
+      ), updated AS (
+        UPDATE ananas_profiles p SET rating=greatest(0,p.rating+e.rating)
+        FROM entries e JOIN history h ON h.player=e.player WHERE p.id=e.player AND e.rating<>0
+      )
         INSERT INTO ananas_rooms(code,snapshot) SELECT $2,$3 FROM writer
         ON CONFLICT(code) DO UPDATE SET snapshot=excluded.snapshot`,
         [generation,r.code,snapshot,JSON.stringify(hands)]);
@@ -116,7 +131,7 @@ async function openPostgres(connection){
     },
     async profile(id,before){
       await tail;
-      const {rows:[row]}=await pool.query(`SELECT id,name,photo,joined::float8,
+      const {rows:[row]}=await pool.query(`SELECT id,name,photo,rating,joined::float8,
         (SELECT json_agg(s) FROM (
           ${statsQuery(true)}) s) stats,
         (SELECT json_agg(h ORDER BY h.seq DESC) FROM (

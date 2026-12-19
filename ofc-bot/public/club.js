@@ -18,10 +18,11 @@ const club24=(()=>{
   panel.oncancel=close;
   function hand(h){
     const hold=h.game==='holdem';
-    return `<details><summary>${gameName(h.game)}${h.wallet?' · Баланс':''} · №${h.num} · ${signed22(h.delta)}
+    return `<details><summary>${gameName(h.game)}${h.wallet?' · Баланс':''} · №${h.num} · ${signed22(h.delta)}${h.pointValue?' очк. · '+signed22(h.results[h.seat].chips)+' фиш.':''}
       <small>${esc(h.title)} · #${h.code} · ${date(h.at)}</small></summary>
       ${hold?`<p>Ваши карты · ${faces(h.cards)}<br>Стол · ${faces(h.board)||'—'}</p>`:''}
-      ${h.results.map((p,i)=>`<p>${esc(p.name)}${i===h.seat?' (вы)':''} · ${signed22(p.delta)}
+      ${h.pointValue?'<small>Фишек за очко · '+h.pointValue+'</small>':''}
+      ${h.results.map((p,i)=>`<p>${esc(p.name)}${i===h.seat?' (вы)':''} · ${signed22(p.delta)}${h.pointValue?' очк. · '+signed22(p.chips)+' фиш.':''}
         <small>${hold?'Вложено '+p.paid+(p.fold?' · фолд':''):
           [p.board.top,p.board.middle,p.board.bottom].map(faces).join(' / ')}</small></p>`).join('')}
       ${h.winners.map(w=>`<small>${esc(w.name)} · ${esc(w.label)} · ${w.amount}</small>`).join('')}
@@ -38,7 +39,7 @@ const club24=(()=>{
   }
   function credited(d){
     if(el('#funds')) el('#funds').innerHTML=funds(d.wallet);
-    toast('На баланс зачислено '+number(d.amount)+' фишек');
+    toast((d.amount<0?'Списано ':'Зачислено ')+number(Math.abs(d.amount))+' фишек');
   }
   function metrics(stats){
     const count=stats.reduce((n,s)=>n+s.hands,0);
@@ -80,7 +81,12 @@ const club24=(()=>{
     }).join('')}</tbody></table>`;
   }
   function admin(){
-    if(!el('#credits42'))return;
+    if(!me?.admin)return;
+    el('section').innerHTML=`<div id="credits42">
+      <input id="find42" type="search" placeholder="Поиск по имени или ID" maxlength="40" aria-label="Поиск игрока">
+      <small>До 20 игроков. Для точного поиска введите ID.</small>
+      <div id="people42"></div>
+    </div>`;
     const search=el('#find42'),list=el('#people42');
     let request=0;
     function find(){
@@ -88,35 +94,52 @@ const club24=(()=>{
       socket.timeout(8000).emit('wallet:search',{q:search.value},(err,d)=>{
         if(seq!==request||!list.isConnected)return;
         if(err||!d?.ok){list.textContent='Не удалось загрузить игроков';return}
-        list.innerHTML=d.players.map((p,i)=>`<button type="button" class="user42" data-index="${i}"><span>${esc(p.name)}<small>ID ${esc(p.id)}</small></span><b>${number(p.balance)}　＋</b></button>`).join('')||'Игрок не найден';
+        list.innerHTML=d.players.map((p,i)=>`<button type="button" class="user42" data-index="${i}"><span>${esc(p.name)}<small>ID ${esc(p.id)} · Рейтинг ${number(p.rating)}</small></span><b>${number(p.balance)}　›</b></button>`).join('')||'Игрок не найден';
         list.querySelectorAll('button').forEach(button=>button.onclick=()=>{
           const p=d.players[button.dataset.index];
           list.innerHTML=`<p>${esc(p.name)} · ID ${esc(p.id)}</p>
-            <form><input type="number" min="1" max="10000000" step="1" required placeholder="Фишки" aria-label="Сумма начисления"><button class="btn small primary">Начислить</button></form>
+            <small>Доступно · ${number(p.available)}　За столом · ${number(p.reserved)}</small>
+            <form class="adjust43"><input type="number" min="1" max="10000000" step="1" required placeholder="Количество фишек" aria-label="Количество фишек">
+              <button type="submit" class="btn small primary" value="credit">Начислить</button>
+              <button type="submit" class="btn small red" value="debit" ${p.available?'':'disabled'}>Списать</button>
+            </form>
+            <div class="rating44"><b>Рейтинг · ${number(p.rating)}</b><small>Сброс сохранит фишки, историю и статистику.</small>
+            <button type="button" class="btn small red" id="resetRating44" ${p.rating?'':'disabled'}>Обнулить рейтинг</button></div>
             <button type="button" class="btn small">Назад</button>`;
           list.lastElementChild.onclick=find;
+          el('#resetRating44').onclick=e=>{
+            if(!confirm('Обнулить рейтинг игрока '+p.name+' (ID '+p.id+') с '+p.rating+' до 0?'))return;
+            e.currentTarget.disabled=true;
+            socket.timeout(10000).emit('rating:reset',{id:p.id,expected:p.rating},(error,result)=>{
+              if(!list.isConnected)return;
+              toast(error||!result?.ok?'Не удалось подтвердить сброс':result.changed?'Рейтинг обнулён':'Данные изменились, проверьте рейтинг');
+              find();
+            });
+          };
           const form=list.querySelector('form');
-          const ref=crypto.randomUUID();
+          let busy=false;
           form.onsubmit=e=>{
             e.preventDefault();
+            if(busy||!e.submitter)return;
+            const debit=e.submitter.value==='debit';
             const amount=Number(form.querySelector('input').value);
-            if(!confirm('Начислить '+number(amount)+' фишек игроку '+p.name+' (ID '+p.id+')?'))return;
-            form.querySelector('button').disabled=true;
-            socket.timeout(10000).emit('wallet:credit',{id:p.id,amount,ref},(error,result)=>{
+            if(debit&&amount>p.available)return toast('Свободно только '+number(p.available)+' фишек');
+            const left=p.available+(debit?-amount:amount);
+            if(!confirm((debit?'Списать ':'Начислить ')+number(amount)+' фишек?\n'+p.name+' · ID '+p.id+'\nБудет доступно: '+number(left)))return;
+            busy=true;
+            form.querySelectorAll('button').forEach(b=>b.disabled=true);
+            socket.timeout(15000).emit(debit?'wallet:debit':'wallet:credit',
+              {id:p.id,amount,ref:crypto.randomUUID(),expected:p.available},(error,result)=>{
               if(!list.isConnected)return;
-              if(error||!result?.ok){
-                toast(result?.error||'Проверьте баланс перед повтором');
-                form.querySelector('button').disabled=false;
-                return;
-              }
-              toast((result.added?'Начислено. ':'Операция уже выполнена. ')+'Баланс · '+number(result.balance));
+              if(error||!result?.ok) toast(result?.error||'Проверьте баланс перед повтором');
+              else toast((result.added?(debit?'Списано. ':'Начислено. '):'Без изменений. ')+'Баланс · '+number(result.balance));
               find();
             });
           };
         });
       });
     }
-    el('#credits42').ontoggle=e=>{if(e.target.open)find()};
+    find();
     search.oninput=find;
   }
   function profile(before){
@@ -132,14 +155,16 @@ const club24=(()=>{
         <small>В клубе с ${new Date(d.user.joined).toLocaleDateString('ru-RU')}</small></div></div>
         <small>Мой ID · ${esc(d.user.id)}</small>
         <article id="funds">${funds(d.wallet)}</article>
-        ${d.admin?'<details id="credits42"><summary>Управление балансами</summary><input id="find42" placeholder="Имя или ID игрока" maxlength="40"><small>До 20 совпадений. Для точного поиска введите ID.</small><div id="people42"></div></details>':''}
+        <div class="rating44"><b>Рейтинг · ${number(d.user.rating)}</b>
+          <small>За раздачи между людьми с версии 2.4.4. Победа +10, проигрыш −5, минимум 0.</small>
+        </div>
         ${metrics(d.stats)}
         <details><summary>Достижения · ${d.badges.filter(b=>b[2]).length}/${d.badges.length}</summary>
         ${d.badges.map(([title,hint,yes])=>`<div class="badge24 ${yes?'earned':''}">${yes?'◆':'◇'} ${title}<small>${hint}</small></div>`).join('')}
         </details><h3>История раздач</h3><div id="history24"></div>`;
       if(!before){
         showGame(d.stats,d.stats.some(s=>s.game===game)?game:d.stats[0]?.game||game);
-        admin();
+
       }
       el('#history24').insertAdjacentHTML('beforeend',d.items.map(hand).join('')||'Здесь появятся завершённые раздачи.');
       el('[data-club="more"]')?.remove();
@@ -158,6 +183,7 @@ const club24=(()=>{
     log.innerHTML=state.chat.map(m=>`<article class="${m.id===me.id?'own24':''}">
       <small>${esc(m.name)} · ${date(m.at)}</small>${esc(m.text)}</article>`).join('')||
       '<small>Начните разговор за столом</small>';
+    log.dataset.count=String(state.chat.length);
     log.scrollTop=log.scrollHeight;
   }
   function receive({code,message}){
@@ -171,7 +197,7 @@ const club24=(()=>{
     const bot=config.bot.replace(/^@/,'');
     link=config.local?location.origin+'/?room='+payload:
       bot?'https://t.me/'+bot+(config.shortName?'/'+config.shortName:'')+'?startapp='+payload:'';
-    caption='🍍 ANANAS · '+state.settings.title+' · '+gameName(state.settings.game)+(state.settings.wallet?' · вход '+state.settings.stack+' фишек':'')+
+    caption='🍍 ANANAS · '+state.settings.title+' · '+gameName(state.settings.game)+(state.settings.wallet?' · вход '+state.settings.stack+' фишек':'')+(state.settings.pointValue?' · за очко '+state.settings.pointValue:'')+
       ' · #'+state.code+' · '+state.players.length+'/'+state.settings.max;
     el('section').innerHTML=`<article>${esc(caption)}
       <small>${state.management.locked?'Вход закрыт. ':''}${state.management.password?'Пароль передайте отдельно.':''}</small></article>
@@ -183,16 +209,25 @@ const club24=(()=>{
   }
   function refresh(){
     if(mode==='invite') invitation();
-    if(mode==='chat') messages();
-    if(mode&&state?.turnId===me.id) el('strong').textContent='Ваш ход · '+state.code;
+    if(mode==='chat'&&el('[role=log]')?.dataset.count!==String(state.chat.length)) messages();
+    if(mode&&mode!=='owner'&&mode!=='reactions'&&state?.turnId===me.id) el('strong').textContent='Ваш ход · '+state.code;
     else if(mode) el('strong').textContent=title(mode);
   }
-  const title=k=>({invite:'Приглашение',chat:'Чат стола',profile:'Профиль'})[k];
+  const title=k=>({owner:'Админка · Игроки',reactions:'Реакции',invite:'Приглашение',chat:'Чат стола',profile:'Профиль'})[k];
   function open(k){
     mode=k;
     panel.innerHTML=`<div class="head24"><strong>${title(k)}</strong>${action('close','Закрыть')}</div><section>Загрузка…</section><output></output>`;
     panel.showModal();
     if(k==='profile') profile();
+    if(k==='owner') admin();
+    if(k==='reactions'){
+      el('section').innerHTML='<div class="reactions44">'+emojis.map(e=>
+        '<button type="button" data-reaction="'+e+'">'+e+'</button>').join('')+'</div>';
+      el('.reactions44').onclick=e=>{
+        const reaction=e.target.closest('[data-reaction]')?.dataset.reaction;
+        if(reaction){close();send('emoji',{e:reaction})}
+      };
+    }
     if(k==='chat'){
       el('section').innerHTML=`<div role="log"></div><form><input required maxlength="400" placeholder="Сообщение" aria-label="Сообщение">
         <button class="btn small primary">Отправить</button></form><small>За столом видны последние 100 сообщений</small>`;

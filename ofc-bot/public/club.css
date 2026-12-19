@@ -50,3 +50,7 @@
 .user42 b{color:#ffda8b}
 #people42 form{margin-bottom:10px}
 @media(max-width:390px){.club24{padding-inline:11px}.club24 article{padding:10px}.counts42{font-size:12px}}
+
+.club24 form.adjust43{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.adjust43 input{grid-column:1/-1}
+.club24 .adjust43 .red{background:#ff748c1c;color:#ff9baf;border:1px solid #ff748c55}

@@ -47,7 +47,7 @@ async function connect(port,id,invalid=false){
     };
   });
 }
-test('Telegram, invitations, recovery, chat and private history',{timeout:45000},async t=>{
+test('Telegram, invitations, recovery, chat and private history',{timeout:100000},async t=>{
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ananas-'));
   let proc;
   async function stop(){
@@ -100,6 +100,13 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:45000}
   assert.equal(profile.stats[0].folds,1);
   assert.equal(profile.stats[0].winRate,0);
   assert.equal((await b.send('profile')).stats[0].winRate,100);
+  assert.equal((await b.send('profile')).user.rating,10);
+  assert.equal((await b.send('rating:reset',{id:'2',expected:10})).ok,false);
+  assert.equal((await a.send('rating:reset',{id:'2',expected:5})).changed,false);
+  assert.equal((await a.send('rating:reset',{id:'2',expected:10})).changed,true);
+  const reset=await b.send('profile');
+  assert.equal(reset.user.rating,0);
+  assert.equal(reset.items.length,1);
   assert.deepEqual(profile.items[0].cards,cards);
   assert.equal(profile.items[0].delta,-5);
   assert.equal(profile.items[0].moves.length,1);
@@ -166,4 +173,64 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:45000}
   await a.send('admin:finish');
   assert.equal((await b.send('profile')).wallet.available,1005);
   assert.equal((await a.send('profile')).wallet.available,995);
+  const debit={id:'2',amount:105,ref:crypto.randomUUID()};
+  assert.equal((await b.send('wallet:debit',debit)).ok,false);
+  assert.equal((await a.send('wallet:debit',{...debit,amount:0})).ok,false);
+  assert.equal((await a.send('wallet:debit',debit)).balance,900);
+  assert.equal((await a.send('wallet:debit',debit)).added,false);
+  const make={game:'pineapple',wallet:true,stack:600,auto:false,pointValue:7};
+  assert.equal((await a.send('create',{...make,pointValue:0})).ok,false);
+  const pine=await a.send('create',make);
+  assert.equal(pine.ok,true);
+  const offer=await b.send('join',{code:pine.code});
+  assert.equal(offer.pointValue,7);
+  assert.equal((await b.send('join',{code:pine.code,acceptTable:offer.table,acceptStack:600})).ok,true);
+  const adjust=amount=>a.send('wallet:debit',{...debit,amount,ref:crypto.randomUUID()});
+  assert.equal((await adjust(301)).ok,false);
+  await a.send('start');
+  assert.equal((await b.send('profile')).wallet.available,300);
+  const attempts=await Promise.all([adjust(200),adjust(200)]);
+  assert.equal(attempts.filter(x=>x.ok).length,1);
+  assert.equal((await b.send('profile')).wallet.available,100);
+  await stop();
+  port=await start();
+  a=await connect(port,1);
+  b=await connect(port,2);
+  assert.deepEqual((await b.send('profile')).wallet,{balance:700,reserved:600,available:100});
+  for(let i=0;i<10;i++){
+    const c=i%2?a:b;
+    await c.send('profile');
+    const order=['bottom','bottom','bottom','bottom','bottom','middle','middle','middle','middle','middle','top','top','top'];
+    const offset=i<2?0:5+2*(Math.floor(i/2)-1);
+    const moves=order.slice(offset,offset+(i<2?5:2)).map((line,i)=>({line,i}));
+    assert.equal((await c.send('action',{code:pine.code,version:c.state.version,moves})).ok,true);
+  }
+  const pa=await a.send('profile'),pb=await b.send('profile');
+  assert.equal(pa.wallet.balance+pb.wallet.balance,1695);
+  assert.equal(pa.items[0].pointValue,7);
+  assert.equal(pa.items[0].results[0].chips,pa.wallet.balance-995);
+  assert.equal(pa.items[0].delta,a.state.result.winners[0].amount);
+  assert.equal(pb.wallet.available,100);
+  await a.send('admin:finish');
+  await stop();
+  port=await start();
+  b=await connect(port,2);
+  assert.equal((await b.send('profile')).wallet.available,pb.wallet.balance);
+  const practice=await b.send('create',{game:'pineapple',max:2,timer:0,auto:false});
+  assert.equal((await b.send('bot23:fill',{level:'expert'})).ok,true);
+  assert.equal((await b.send('start')).ok,true);
+  for(let turn=0;turn<5;turn++){
+    const deadline=Date.now()+6500;
+    while(b.state.turnId!=='2'&&Date.now()<deadline)await new Promise(r=>setTimeout(r,60));
+    assert.equal(b.state.turnId,'2');
+    const order=['bottom','bottom','bottom','bottom','bottom','middle','middle','middle','middle','middle','top','top','top'];
+    const offset=turn===0?0:5+2*(turn-1);
+    const moves=order.slice(offset,offset+(turn===0?5:2)).map((line,i)=>({line,i}));
+    assert.equal((await b.send('action',{code:practice.code,version:b.state.version,moves})).ok,true);
+  }
+  assert.equal(b.state.phase,'result');
+  const trained=await b.send('profile');
+  assert.equal(trained.user.rating,pb.user.rating);
+  assert.equal(trained.wallet.balance,pb.wallet.balance);
+  assert.equal(trained.items[0].rated,false);
 });

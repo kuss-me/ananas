@@ -110,6 +110,7 @@ io.use((socket,next)=>{
 
 const ownerId=local?'dev1':(process.env.ADMIN_TELEGRAM_ID||'').trim();
 const balances=new Map();
+const pendingAdjustments=new Set();
 const balance=id=>balances.get(id)||0;
 function wallet(id){
   const r=userRoom(id);
@@ -160,7 +161,7 @@ function resume(r){
 
 function beginHand(r){
   const hold=r.settings.game==='holdem';
-  r.startBalances=Object.fromEntries(r.players.map(p=>[p.id,hold?p.stack:p.score]));
+  r.startBalances=Object.fromEntries(r.players.map(p=>[p.id,(hold||r.settings.wallet)?p.stack:p.score]));
   r.moves24=[];
   engine(r).begin(r);
 }
@@ -175,7 +176,7 @@ function integer(v,min,max,fallback) {
 function settings(raw) {
   const game=raw.game==='pineapple'?'pineapple':'holdem';
 
-  if(raw.wallet===true&&game!=='holdem') throw Error('Баланс доступен только в холдеме');
+
   if(raw.wallet===true) amount22(raw.stack,10,10000000);
   const sb=integer(raw.sb,1,100000,5);
   const bb=integer(raw.bb,1,200000,10);
@@ -195,6 +196,8 @@ function settings(raw) {
     delay:integer(raw.delay,2,30,5),
     auto:raw.auto!==false,
     wallet:raw.wallet===true,
+    pointValue:raw.wallet===true&&game==='pineapple'
+      ?amount22(raw.pointValue??1,1,Math.min(stack,100000)):null,
     rebuy:raw.wallet!==true&&raw.rebuy!==false,
     royalties:raw.royalties!==false
   };
@@ -223,6 +226,8 @@ function sendUser(id,event,data) {
 }
 
 function add(r,u) {
+  if(r.settings.wallet&&pendingAdjustments.has(u.id))
+    throw Error('Баланс обновляется, повторите вход');
   if(r.settings.wallet&&balance(u.id)<r.settings.stack)
     throw Error('Не хватает фишек. Для входа нужно '+r.settings.stack+', доступно '+balance(u.id));
   if(r.players.length>=r.settings.max)
@@ -337,7 +342,7 @@ function ready(r) {
   if(r.settings.game==='holdem')
     return r.players.filter(x=>x.online&&x.stack>0).length>=2;
 
-  return r.players.length>=2 && r.players.every(x=>x.online);
+  return r.players.length>=2 && r.players.every(x=>x.online&&(!r.settings.wallet||x.stack>0));
 }
 
 function update(r) {
@@ -889,8 +894,8 @@ function canRaise23(r,p){
 function addBot23(r,level){
   if(r.settings.wallet) throw Error('На балансе играют только люди');
 
-  if(r.settings.game!=='holdem')
-    throw Error('Боты пока доступны только в холдеме');
+  if(r.settings.game==='pineapple'&&r.phase!=='lobby')
+    throw Error('Добавьте ботов до первой раздачи');
 
   if(r.phase==='playing')
     throw Error('Дождитесь завершения раздачи');
@@ -1075,10 +1080,7 @@ function scheduleBot23(r){
 
   clearTimeout(r.botTimer23);
 
-  if(
-    r.phase!=='playing'||
-    r.settings.game!=='holdem'
-  ) return;
+  if(r.phase!=='playing'||r.settings.wallet) return;
 
   const p=r.players[r.turn];
 
@@ -1087,7 +1089,7 @@ function scheduleBot23(r){
   const version=r.version;
   const botId=p.id;
 
-  let delay=crypto.randomInt(800,2101);
+  let delay=r.settings.game==='pineapple'?crypto.randomInt(450,950):crypto.randomInt(800,2101);
 
   if(r.deadline){
 
@@ -1110,11 +1112,19 @@ function scheduleBot23(r){
 
     try{
 
-      if(botMove23(r)) update(r);
+      if(r.settings.game==='pineapple'){
+        const moves=require('./ofc-bot').choose(p.board,p.cards,p.level23,r.settings.royalties);
+        pineapple.action(r,p.id,{moves});
+        update(r);
+      }else if(botMove23(r)) update(r);
 
     }catch(e){
 
       console.error('Bot turn:',e);
+      if(r.settings.game==='pineapple'&&r.phase==='playing'&&r.version===version){
+        pineapple.automatic(r);
+        update(r);
+      }
     }
 
   },delay);
@@ -1132,7 +1142,7 @@ function botPublic23(r){
 
       level:p.level23,
 
-      stack:p.stack
+      score:p.score,stack:p.stack
     }));
 }
 
@@ -1157,8 +1167,7 @@ function botEvents23(socket,id,on){
     requireHost22(r,id);
     between22(r);
 
-    if(r.settings.game!=='holdem')
-      throw Error('Только для холдема');
+    if(r.settings.wallet) throw Error('На балансе играют только люди');
 
     const level=String(raw.level||'normal');
 
@@ -1243,7 +1252,7 @@ io.on('connection',socket=>{
   socket.join('u:'+id);
 
   connections.set(id,(connections.get(id)||0)+1);
-  afterSave(()=>socket.emit('hello',user));
+  afterSave(()=>socket.emit('hello',{...user,admin:id===ownerId}));
 
   const current=userRoom(id);
 
@@ -1297,26 +1306,46 @@ io.on('connection',socket=>{
     ...await store.profile(id,raw.before),wallet:wallet(id),admin:id===ownerId
   }));
 
+  on('rating:reset',raw=>{
+    requireOwner(id);
+    const target=String(raw.id||'');
+    const expected=amount22(raw.expected,1,2147483647);
+    return Promise.resolve(store.resetRating(target,expected)).then(changed=>{
+      if(changed) sendUser(target,'rating:reset',{});
+      return {changed:!!changed};
+    });
+  });
   on('wallet:search',raw=>{
     requireOwner(id);
     return Promise.resolve(store.search(String(raw.q||'').trim().slice(0,40)))
-      .then(rows=>({players:rows.map(p=>({...p,balance:balance(p.id)}))}));
+      .then(rows=>({players:rows.map(p=>({...p,...wallet(p.id)}))}));
   });
 
-  on('wallet:credit',raw=>{
+  function adjust(raw,direction){
     requireOwner(id);
     const target=String(raw.id||'');
     const amount=amount22(raw.amount,1,10000000);
-    if(!/^(?:dev)?[0-9]{1,16}$/.test(target)||!(/^[a-f0-9-]{36}$/.test(raw.ref||'')))
-      throw Error('Проверьте получателя и номер начисления');
-    return Promise.resolve(store.credit(raw.ref,id,target,amount)).then(added=>{
-      if(added){
-        balances.set(target,balance(target)+amount);
-        sendUser(target,'credited',{amount,wallet:wallet(target)});
-      }
-      return {added:!!added,balance:balance(target)};
-    });
-  });
+    if(!/^(?:dev)?[0-9]{1,16}$/.test(target)||typeof raw.ref!=='string'||!/^[a-f0-9-]{36}$/.test(raw.ref))
+      throw Error('Проверьте получателя и номер операции');
+    if(pendingAdjustments.has(target)) throw Error('Дождитесь предыдущей операции');
+    const available=wallet(target).available;
+    if(direction<0&&amount>available) throw Error('Свободно только '+available+' фишек');
+    if(raw.expected!==undefined&&raw.expected!==available)
+      throw Error('Баланс изменился, выберите игрока заново');
+    pendingAdjustments.add(target);
+    return (async()=>{
+      try{
+        const added=await store.adjust(raw.ref,id,target,amount,direction);
+        if(added){
+          balances.set(target,balance(target)+direction*amount);
+          sendUser(target,'credited',{amount:amount*direction,wallet:wallet(target)});
+        }
+        return {added:!!added,...wallet(target)};
+      }finally{pendingAdjustments.delete(target)}
+    })();
+  }
+  on('wallet:credit',raw=>adjust(raw,1));
+  on('wallet:debit',raw=>adjust(raw,-1));
 
   on('invite:renew',()=>{
     const r=userRoom(id);
@@ -1388,7 +1417,7 @@ io.on('connection',socket=>{
       throw Error('Комната закрыта администратором');
 
     if(r.settings.wallet&&(raw.acceptTable!==r.uid||raw.acceptStack!==r.settings.stack))
-      return {buyIn:r.settings.stack,table:r.uid,available:balance(id)};
+      return {buyIn:r.settings.stack,table:r.uid,pointValue:r.settings.pointValue,available:balance(id)};
 
     if(r.password22){
       const password=String(raw.password||'').trim();
@@ -1526,7 +1555,7 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.2 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.4 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }
