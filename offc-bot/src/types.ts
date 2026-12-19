@@ -9,6 +9,7 @@ export interface RoomSettings {
   series: boolean;                // true = бесконечная серия партий
   scoring: ScoringMode;
   pointValue: number;             // цена очка в виртуальных фишках
+  bots: 0 | 1 | 2;                // сколько ботов сидит за столом
 }
 
 export interface Board {
