@@ -3,6 +3,7 @@ import { createDeck, shuffle, type Card } from "../engine/cards.js";
 import { evaluate } from "../engine/evaluate.js";
 import { totalRoyalties } from "../engine/royalties.js";
 import { isComplete, isFoul, scorePair, scoreTable, type PairResult } from "../engine/scoring.js";
+import { chooseFL, chooseFirst, chooseStreet } from "../engine/ai.js";
 import { emptyBoard, type Board, type RoomSettings } from "../types.js";
 
 // Лёгкий шафл для автоходов (не требует криптостойкости, не нагружает event loop)
@@ -21,6 +22,14 @@ export type Phase = "lobby" | "playing" | "showdown";
 const LINES: Line[] = ["top", "middle", "bottom"];
 const CAP: Record<Line, number> = { top: 3, middle: 5, bottom: 5 };
 const AFK_KICK_MS = 90_000;
+const BOT_NAMES = ["Макс", "Алиса"];
+
+// Пауза «на раздумье» у бота, мс [от, до]. Изменяемый объект, чтобы тесты могли ускорить.
+export const botTiming = {
+  first: [1500, 2500] as [number, number],
+  street: [1000, 2000] as [number, number],
+  fl: [3000, 5000] as [number, number],
+};
 const NEXT_HAND_MS = 12_000;
 
 export interface UserInfo {
@@ -47,6 +56,7 @@ export interface Player {
   flCards: number;
   nextFl: number;       // сколько карт получит в FL в следующей раздаче (0 = нет)
   leaving: boolean;
+  isBot: boolean;
 }
 
 export interface HandResult {
@@ -80,6 +90,8 @@ export class Room {
   private deck: Card[] = [];
   private ticker?: NodeJS.Timeout;
   private nextTimer?: NodeJS.Timeout;
+  private botTimers = new Map<string, NodeJS.Timeout>();
+  private decks = 1;
 
   constructor(
     readonly code: string,
@@ -90,6 +102,9 @@ export class Room {
   ) {
     this.hostId = host.id;
     this.seat(host);
+    for (let i = 0; i < (settings.bots ?? 0); i++) {
+      this.seat({ id: `bot:${code}:${i + 1}`, name: `Бот ${BOT_NAMES[i]}` }, true);
+    }
   }
 
   // ---------- участники ----------
@@ -98,8 +113,9 @@ export class Room {
     return this.players.length >= this.settings.maxPlayers;
   }
 
+  // есть ли хоть один живой человек онлайн (боты не считаются)
   hasConnected(): boolean {
-    return this.players.some((p) => p.connected);
+    return this.players.some((p) => p.connected && !p.isBot);
   }
 
   private get(id: string): Player | undefined {
@@ -110,7 +126,7 @@ export class Room {
     this.lastActive = Date.now();
   }
 
-  private seat(u: UserInfo) {
+  private seat(u: UserInfo, bot = false) {
     this.players.push({
       id: u.id,
       name: u.name,
@@ -129,6 +145,7 @@ export class Room {
       flCards: 0,
       nextFl: 0,
       leaving: false,
+      isBot: bot,
     });
   }
 
@@ -161,7 +178,7 @@ export class Room {
   // true, если в комнате никого не осталось
   removePlayer(id: string): boolean {
     const p = this.get(id);
-    if (!p) return this.players.length === 0;
+    if (!p) return !this.players.some((x) => !x.isBot && !x.leaving);
     if (this.phase === "playing" && p.inHand) {
       p.leaving = true;
       if (p.toAct) p.deadline = this.deadlineFor(p, p.fl);
@@ -171,7 +188,8 @@ export class Room {
     this.fixHost();
     this.touch();
     this.notify(this);
-    return this.players.length === 0;
+    // комната пуста, когда не осталось живых людей (боты одни играть не будут)
+    return !this.players.some((x) => !x.isBot && !x.leaving);
   }
 
   private dropPlayer(p: Player) {
@@ -183,13 +201,16 @@ export class Room {
   private fixHost() {
     const host = this.get(this.hostId);
     if (host && !host.leaving) return;
-    const next = this.players.find((p) => !p.leaving && p.connected) ?? this.players.find((p) => !p.leaving);
+    const humans = this.players.filter((p) => !p.isBot);
+    const next = humans.find((p) => !p.leaving && p.connected) ?? humans.find((p) => !p.leaving);
     if (next) this.hostId = next.id;
   }
 
   destroy() {
     this.stopTicker();
     if (this.nextTimer) clearTimeout(this.nextTimer);
+    for (const t of this.botTimers.values()) clearTimeout(t);
+    this.botTimers.clear();
   }
 
   // ---------- старт раздачи ----------
@@ -220,6 +241,7 @@ export class Room {
     const rotated = Array.from({ length: n }, (_, k) => this.players[(bi + 1 + k) % n]);
 
     const decks = n >= 4 ? 2 : 1;
+    this.decks = decks;
     this.deck = shuffle(Array.from({ length: decks }, () => createDeck()).flat());
     this.street = 0;
     this.turnPos = 0;
@@ -250,6 +272,7 @@ export class Room {
 
     this.beginTurn();
     this.startTicker();
+    this.scheduleBots();
     return null;
   }
 
@@ -259,6 +282,7 @@ export class Room {
   }
 
   private deadlineFor(p: Player, fl: boolean): number {
+    if (p.isBot) return 0; // у ботов нет таймера
     const now = Date.now();
     let ms = this.settings.turnTimerSec ? this.settings.turnTimerSec * 1000 : 0;
     if (fl && ms) ms = Math.max(60_000, ms * 2);
@@ -274,6 +298,56 @@ export class Room {
     p.hand = this.draw(this.street === 0 ? 5 : 3);
     p.toAct = true;
     p.deadline = this.deadlineFor(p, false);
+    this.scheduleBots();
+  }
+
+  // ---------- боты ----------
+
+  // Бот ходит с паузой, как живой игрок. Таймер на каждого бота ставится один раз.
+  private scheduleBots() {
+    for (const p of this.players) {
+      if (!p.isBot || !p.toAct || this.botTimers.has(p.id)) continue;
+      const [lo, hi] = p.fl ? botTiming.fl : this.street === 0 ? botTiming.first : botTiming.street;
+      const t = setTimeout(() => {
+        this.botTimers.delete(p.id);
+        this.botMove(p.id);
+      }, lo + Math.random() * (hi - lo));
+      this.botTimers.set(p.id, t);
+    }
+  }
+
+  // Всё, что бот честно видит: свои карты и сброс, открытые доски соперников
+  private seenBy(p: Player): Card[] {
+    const out: Card[] = [...p.board.top, ...p.board.middle, ...p.board.bottom, ...p.discards, ...p.hand];
+    for (const o of this.players) {
+      if (o === p || !o.inHand || o.fl) continue; // доски соперников в Fantasyland скрыты
+      out.push(...o.board.top, ...o.board.middle, ...o.board.bottom);
+    }
+    return out;
+  }
+
+  private botMove(id: string) {
+    if (this.phase !== "playing") return;
+    const p = this.get(id);
+    if (!p || !p.isBot || !p.toAct) return;
+    const flEnabled = this.settings.fantasyland && this.settings.series;
+    let err: string | null = null;
+    try {
+      if (p.fl) {
+        err = this.placeFL(p, chooseFL(p.hand));
+      } else {
+        const o = { flEnabled, decks: this.decks };
+        const seen = this.seenBy(p);
+        const mv = this.street === 0 ? chooseFirst(p.board, p.hand, seen, o) : chooseStreet(p.board, p.hand, seen, o);
+        err = this.placeNormal(p, mv);
+      }
+    } catch (e) {
+      console.error("bot error:", e);
+      err = "bot error";
+    }
+    if (err) this.autoPlay(p); // страховка: бот не должен подвесить игру
+    this.touch();
+    this.notify(this);
   }
 
   // ---------- ходы ----------
@@ -548,6 +622,7 @@ export class Room {
           connected: p.connected,
           total: p.total,
           inHand: p.inHand,
+          bot: p.isBot,
           fl: p.fl,
           done: p.done,
           toAct: p.toAct,
