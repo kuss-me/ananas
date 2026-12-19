@@ -24,3 +24,29 @@
 .club24 output{color:#ffcb85;font-size:13px}
 @media(max-width:420px){.profile21 .version21{display:none}.tools22{gap:4px}.tools22 .btn{padding:8px}}
 
+.btn.walletPlay,#funds{background:linear-gradient(115deg,#51422c,#25263b);color:#ffdc91;border:1px solid #ffc6604a}
+.btn.walletPlay{width:100%;padding:16px;font-weight:700}
+#funds b{font-size:24px;letter-spacing:-.6px}
+#funds small{color:#e8d8bc}
+.summary42,.grid42{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:6px;font-variant-numeric:tabular-nums}
+.summary42 b{color:#66efbf;font-size:21px}
+.summary42>div,.grid42>div{background:#ffffff08;padding:9px 2px;border-radius:12px}
+.switch42,.user42,.result42{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.switch42{padding:4px;background:#060b1e80;border-radius:15px}
+.switch42 button,.user42{border:0;background:transparent;padding:10px;border-radius:12px;flex:1}
+.switch42 [aria-pressed=true]{background:#445785;color:white;font-weight:700}
+.result42{margin-bottom:10px;flex-wrap:wrap}
+.result42 strong{font-size:19px}
+.grid42 small{font-size:11px}
+.counts42{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;text-align:right}
+.counts42 :is(th,td){padding:8px 2px;border-bottom:1px solid #ffffff0f}
+.counts42 th{font-weight:500;font-size:11px;color:#b8c5dd}
+.counts42 :is(th,td):first-child{text-align:left}
+.counts42 td:last-child{font-weight:700;color:#70edca}
+.counts42 td div{background:#62e8c8;height:2px;border-radius:3px}
+#credits42 summary{color:#ffda8b}
+#credits42 input,.badge24{margin-top:8px}
+.user42{width:100%;text-align:left;background:#ffffff09;margin-top:6px}
+.user42 b{color:#ffda8b}
+#people42 form{margin-bottom:10px}
+@media(max-width:390px){.club24{padding-inline:11px}.club24 article{padding:10px}.counts42{font-size:12px}}

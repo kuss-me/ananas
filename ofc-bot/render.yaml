@@ -3,19 +3,17 @@ services:
     name: ananas-poker
     runtime: node
     rootDir: ofc-bot
-    plan: starter
-    disk:
-      name: ananas-data
-      mountPath: /var/data
-      sizeGB: 1
-    buildCommand: npm ci && npm test
+    plan: free
+    buildCommand: npm install && npm test
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
-        value: ">=24.14.0 <25"
-      - key: DB_PATH
-        value: /var/data/ananas.sqlite
+        value: "24.14.0"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_TELEGRAM_ID
+        sync: false
       - key: APP_SHORT_NAME
         sync: false
       - key: NODE_ENV

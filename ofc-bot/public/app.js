@@ -20,6 +20,7 @@ let online=false;
 let busy=false;
 let screen='home';
 let game='holdem';
+let walletMode=false;
 let selected=null;
 let placed=[];
 let offset=0;
@@ -126,6 +127,15 @@ function send(event,data={}) {
         toast(res?.error||'Сервер не ответил');
         resolve(false);
       } else {
+        if(event==='join'&&res.buyIn){
+          if(res.available<res.buyIn){
+            toast('Нужно '+res.buyIn+' фишек. Доступно '+res.available);
+            return resolve(false);
+          }
+          if(!confirm('Игра на балансе. Взять за стол '+res.buyIn+' виртуальных фишек из '+res.available+'? Остаток вернётся при выходе.'))
+            return resolve(false);
+          return resolve(send('join',{...data,acceptTable:res.table,acceptStack:res.buyIn}));
+        }
         if(res.pending) {
           awaitingLeave=true;
           toast('Вы покинете комнату после раздачи');
@@ -229,12 +239,12 @@ function createScreen() {
 
   return `<div class="home glass pad stack">
     <div class="row between">
-      <h2>Новая комната</h2>
+      <h2>${walletMode?'Игра на балансе':'Новая комната'}</h2>
       ${btn('Назад','home','small')}
     </div>
 
     <div class="muted">
-      ${hold?"Texas Hold'em":'Китайский покер'}
+      ${walletMode?'Холдем · Фишки берутся с баланса. Только живые игроки, без докупок.':hold?"Texas Hold'em":'Китайский покер'}
     </div>
 
     <form id="creator" class="form">
@@ -251,7 +261,7 @@ function createScreen() {
           <button type="button" data-action="deep">Deep</button>
         </div>
 
-        ${input('stack','Начальный стек',1000,10,10000000)}
+        ${input('stack',walletMode?'Вход с баланса':'Начальный стек',1000,10,10000000)}
 
         <div class="grid2">
           ${input('sb','Малый блайнд',5,1,100000)}
@@ -259,7 +269,7 @@ function createScreen() {
         </div>
 
         ${input('ante','Анте',0,0,100000)}
-        ${checkbox('rebuy','Разрешить докупку при нулевом стеке')}
+        ${walletMode?'':checkbox('rebuy','Разрешить докупку при нулевом стеке')}
       `:checkbox('royalties','Учитывать роялти')}
 
       <details open>
@@ -712,7 +722,9 @@ document.addEventListener('click',async e=>{
       render();
       break;
 
+    case 'wallet-screen':
     case 'create-screen':
+      walletMode=action==='wallet-screen';
       screen='create';
       render();
       break;
@@ -852,6 +864,8 @@ document.addEventListener('submit',async e=>{
   const data=Object.fromEntries(form.entries());
 
   data.game=game;
+  data.wallet=walletMode&&game==='holdem';
+  if(data.wallet&&!confirm('Взять за стол '+data.stack+' виртуальных фишек с баланса?')) return;
   data.approval=form.has('approval');
 
   for(const k of ['auto','rebuy','royalties'])
@@ -952,6 +966,7 @@ async function boot() {
       render();
     });
 
+    socket.on('credited',club24.credited);
     socket.on('chat',club24.receive);
     socket.on('left',()=>{
       club24.close();
@@ -2081,7 +2096,7 @@ createScreen=function(){
       </div>
     </details>
 
-    ${hold?`
+    ${hold&&!walletMode?`
       <details class="section22">
         <summary>🪙 Управление докупками</summary>
 
@@ -2126,6 +2141,7 @@ function toolbar22(){
 
   return `
     <div class="tools22">
+      ${state.settings.wallet?' <span class="badge22">На балансе</span>':''}
       <button class="btn small" data-club="chat">Чат</button>
       <button class="btn small" data-club="profile">Профиль</button>
 
@@ -2419,7 +2435,7 @@ function adminPane22(){
 
         <div class="member-actions22">
 
-          ${s.game==='holdem'?
+          ${s.game==='holdem'&&!s.wallet?
             button22(
               '＋ Фишки',
               'grant',
@@ -2913,7 +2929,7 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4')
+    .replace('v2.2','v2.4.2')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
 
   if(game!=='holdem')
@@ -2921,7 +2937,8 @@ home=function(){
 
   return original.replace(
     '<div class="glass join21">',
-    `<button type="button"
+    `<button type="button" class="btn walletPlay" data-action="wallet-screen">♠　Игра на балансе</button>
+    <button type="button"
       class="btn ai-quick23"
       data-b23="quick">
 
@@ -2944,7 +2961,7 @@ toolbar22=function(){
 
   const previous=previousToolbar23();
 
-  if(!host22()||
+  if(!host22()||state?.settings.wallet||
      state?.settings?.game!=='holdem')
     return previous;
 

@@ -47,7 +47,7 @@ async function connect(port,id,invalid=false){
     };
   });
 }
-test('Telegram, invitations, recovery, chat and private history',{timeout:25000},async t=>{
+test('Telegram, invitations, recovery, chat and private history',{timeout:45000},async t=>{
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ananas-'));
   let proc;
   async function stop(){
@@ -61,8 +61,8 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:25000}
   async function start(){
     proc=spawn(process.execPath,['src/server.js'],{windowsHide:true,
       stdio:['ignore','pipe','inherit'],
-      env:{...process.env,NODE_ENV:'production',BOT_TOKEN:token,PORT:'0',DB_PATH:path.join(dir,'test.sqlite')}});
-    const [line]=await once(proc.stdout,'data');
+      env:{...process.env,RENDER:'',ADMIN_TELEGRAM_ID:'1',DATABASE_URL:process.env.ANANAS_TEST_PG==='1'?'postgresql://postgres@127.0.0.1:55439/ananas_test':'',LOCAL_GAME:'0',NODE_ENV:'production',BOT_TOKEN:token,PORT:'0',DB_PATH:path.join(dir,'test.sqlite')}});
+    const [line]=await Promise.race([once(proc.stdout,'data'),once(proc,'exit').then(()=>{throw Error('Не удалось запустить тестовый сервер')})]);
     return Number(String(line).trim().split(' ').at(-1));
   }
   let port=await start();
@@ -97,6 +97,9 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:25000}
   await a.send('admin:finish');
   const profile=await a.send('profile');
   assert.equal(profile.items.length,1);
+  assert.equal(profile.stats[0].folds,1);
+  assert.equal(profile.stats[0].winRate,0);
+  assert.equal((await b.send('profile')).stats[0].winRate,100);
   assert.deepEqual(profile.items[0].cards,cards);
   assert.equal(profile.items[0].delta,-5);
   assert.equal(profile.items[0].moves.length,1);
@@ -115,11 +118,52 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:25000}
   }
   const both=await a.send('profile');
   assert.equal(both.stats.length,2);
+  const ofc=both.stats.find(s=>s.game==='pineapple');
+  assert.equal(ofc.combos.reduce((sum,c)=>sum+c.count,0),ofc.fouls?0:3);
+  assert.equal(ofc.rooms,1);
   assert.equal(both.badges[2][2],true);
   assert.equal(both.items[0].moves.length,10);
   await stop();
   port=await start();
   a=await connect(port,1);
-  assert.equal((await a.send('profile')).items.length,2);
+  const restored=await a.send('profile');
+  assert.equal(restored.items.length,2);
+  assert.deepEqual(restored.stats,both.stats);
   assert.equal(a.state.phase,'result');
+  await a.send('admin:finish');
+  b=await connect(port,2);
+  assert.equal((await a.send('profile')).admin,true);
+  assert.equal((await b.send('profile')).admin,false);
+  assert.equal((await b.send('wallet:search')).ok,false);
+  assert.equal((await a.send('wallet:search',{q:'2'})).players[0].id,'2');
+  const credit={id:'2',amount:1000,ref:crypto.randomUUID()};
+  assert.equal((await b.send('wallet:credit',credit)).ok,false);
+  assert.equal((await a.send('wallet:credit',{...credit,amount:-5})).ok,false);
+  assert.equal((await a.send('wallet:credit',credit)).added,true);
+  assert.equal((await a.send('wallet:credit',credit)).added,false);
+  assert.equal((await b.send('profile')).wallet.available,1000);
+  assert.equal((await a.send('create',{wallet:true})).ok,false);
+  await a.send('wallet:credit',{...credit,id:'1',ref:crypto.randomUUID()});
+  const w=await a.send('create',{wallet:true,auto:false,stack:600});
+  assert.equal(w.ok,true);
+  assert.equal((await a.send('bot23:add')).ok,false);
+  assert.equal((await a.send('admin:grant',{id:'1',amount:50})).ok,false);
+  const quote=await b.send('join',{code:w.code});
+  assert.equal(quote.buyIn,600);
+  assert.equal((await b.send('profile')).wallet.reserved,0);
+  assert.equal((await b.send('join',{code:w.code,acceptTable:quote.table,acceptStack:600})).ok,true);
+  await a.send('start');
+  assert.equal((await a.send('profile')).wallet.available,400);
+  await a.send('action',{code:w.code,version:a.state.version,type:'fold'});
+  assert.deepEqual((await a.send('profile')).wallet,{balance:995,available:400,reserved:595});
+  await a.send('admin:pause',{value:true});
+  await stop();
+  port=await start();
+  a=await connect(port,1);
+  b=await connect(port,2);
+  assert.equal((await b.send('profile')).wallet.reserved,605);
+  assert.equal((await a.send('wallet:credit',credit)).added,false);
+  await a.send('admin:finish');
+  assert.equal((await b.send('profile')).wallet.available,1005);
+  assert.equal((await a.send('profile')).wallet.available,995);
 });

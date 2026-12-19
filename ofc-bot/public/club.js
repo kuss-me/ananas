@@ -18,7 +18,7 @@ const club24=(()=>{
   panel.oncancel=close;
   function hand(h){
     const hold=h.game==='holdem';
-    return `<details><summary>${gameName(h.game)} · №${h.num} · ${signed22(h.delta)}
+    return `<details><summary>${gameName(h.game)}${h.wallet?' · Баланс':''} · №${h.num} · ${signed22(h.delta)}
       <small>${esc(h.title)} · #${h.code} · ${date(h.at)}</small></summary>
       ${hold?`<p>Ваши карты · ${faces(h.cards)}<br>Стол · ${faces(h.board)||'—'}</p>`:''}
       ${h.results.map((p,i)=>`<p>${esc(p.name)}${i===h.seat?' (вы)':''} · ${signed22(p.delta)}
@@ -31,6 +31,94 @@ const club24=(()=>{
     </details>`;
   }
 
+  const number=n=>n.toLocaleString('ru-RU');
+  function funds(w){
+    return `<small>Доступно для игры</small><b>${number(w.available)} фишек</b>
+      <small>За столом · ${number(w.reserved)}　Всего · ${number(w.balance)}</small>`;
+  }
+  function credited(d){
+    if(el('#funds')) el('#funds').innerHTML=funds(d.wallet);
+    toast('На баланс зачислено '+number(d.amount)+' фишек');
+  }
+  function metrics(stats){
+    const count=stats.reduce((n,s)=>n+s.hands,0);
+    const wins=stats.reduce((n,s)=>n+s.wins,0);
+    const rate=count?Math.round(wins/count*1000)/10:0;
+    return `<div class="summary42">
+      <div><b>${number(count)}</b><small>Раздачи</small></div>
+      <div><b>${number(wins)}</b><small>Победы</small></div>
+      <div><b>${count?number(rate)+'%':'—'}</b><small>Винрейт</small></div>
+    </div>
+    <small>Победа — раздача с положительным итогом. Винрейт учитывает все завершённые раздачи.</small>
+    <div class="switch42">${['holdem','pineapple'].map(g=>`<button data-stats="${g}">${gameName(g)}</button>`).join('')}</div>
+    <div id="metrics42"></div>`;
+  }
+  function showGame(stats,g){
+    panel.querySelectorAll('[data-stats]').forEach(b=>{
+      b.setAttribute('aria-pressed',String(g===b.dataset.stats));
+      b.onclick=()=>showGame(stats,b.dataset.stats);
+    });
+    const target=el('#metrics42');
+    const s=stats.find(x=>x.game===g);
+    if(!s){target.innerHTML='<article>В этом режиме ещё нет завершённых раздач.</article>';return}
+    const hold=g==='holdem';
+    const rows=[['Столов',s.rooms],['Раздач',s.hands],['Винрейт',number(s.winRate)+'%'],
+      ['Победы',s.wins],['Поражения',s.losses],['В ноль',s.draws],
+      ['Лучшая серия',s.streak],[hold?'Фолды':'Фолы',hold?s.folds:s.fouls],['Рекорд',signed22(s.best)]];
+    const total=s.combos.reduce((n,c)=>n+c.count,0);
+    target.innerHTML=`<article>
+      <div class="result42"><strong>${signed22(s.total)} ${hold?'фишек':'очков'}</strong>
+      <small>В среднем ${signed22(Math.round(100*s.total/s.hands)/100)}</small></div>
+      <div class="grid42">${rows.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+    </article><h3>Комбинации · ${number(total)}</h3>
+    <small>${hold?'Лучшая пятёрка от флопа до конца раздачи, если вы не сбросили карты.':'По одной комбинации на каждую линию. Раздачи с фолом исключены.'}</small>
+    <table class="counts42"><thead><tr><th>Комбинация</th>${hold?'<th>Доля</th>':'<th>Верх</th><th>Центр</th><th>Низ</th>'}<th>Всего</th></tr></thead>
+    <tbody>${s.combos.slice().reverse().map(c=>{
+      const pct=total?100*c.count/total:0;
+      return `<tr><td>${c.name}<div style="width:${pct}%"></div></td>
+        ${hold?`<td>${number(Math.round(pct*10)/10)}%</td>`:c.lines.map(n=>`<td>${n}</td>`).join('')}<td>${c.count}</td></tr>`;
+    }).join('')}</tbody></table>`;
+  }
+  function admin(){
+    if(!el('#credits42'))return;
+    const search=el('#find42'),list=el('#people42');
+    let request=0;
+    function find(){
+      const seq=++request;
+      socket.timeout(8000).emit('wallet:search',{q:search.value},(err,d)=>{
+        if(seq!==request||!list.isConnected)return;
+        if(err||!d?.ok){list.textContent='Не удалось загрузить игроков';return}
+        list.innerHTML=d.players.map((p,i)=>`<button type="button" class="user42" data-index="${i}"><span>${esc(p.name)}<small>ID ${esc(p.id)}</small></span><b>${number(p.balance)}　＋</b></button>`).join('')||'Игрок не найден';
+        list.querySelectorAll('button').forEach(button=>button.onclick=()=>{
+          const p=d.players[button.dataset.index];
+          list.innerHTML=`<p>${esc(p.name)} · ID ${esc(p.id)}</p>
+            <form><input type="number" min="1" max="10000000" step="1" required placeholder="Фишки" aria-label="Сумма начисления"><button class="btn small primary">Начислить</button></form>
+            <button type="button" class="btn small">Назад</button>`;
+          list.lastElementChild.onclick=find;
+          const form=list.querySelector('form');
+          const ref=crypto.randomUUID();
+          form.onsubmit=e=>{
+            e.preventDefault();
+            const amount=Number(form.querySelector('input').value);
+            if(!confirm('Начислить '+number(amount)+' фишек игроку '+p.name+' (ID '+p.id+')?'))return;
+            form.querySelector('button').disabled=true;
+            socket.timeout(10000).emit('wallet:credit',{id:p.id,amount,ref},(error,result)=>{
+              if(!list.isConnected)return;
+              if(error||!result?.ok){
+                toast(result?.error||'Проверьте баланс перед повтором');
+                form.querySelector('button').disabled=false;
+                return;
+              }
+              toast((result.added?'Начислено. ':'Операция уже выполнена. ')+'Баланс · '+number(result.balance));
+              find();
+            });
+          };
+        });
+      });
+    }
+    el('#credits42').ontoggle=e=>{if(e.target.open)find()};
+    search.oninput=find;
+  }
   function profile(before){
     const request=++page;
     socket.timeout(6000).emit('profile',{before},(err,d)=>{
@@ -42,11 +130,17 @@ const club24=(()=>{
       if(!before) el('section').innerHTML=`
         <div class="identity24">${avatar(d.user)}<div><b>${esc(d.user.name)}</b>
         <small>В клубе с ${new Date(d.user.joined).toLocaleDateString('ru-RU')}</small></div></div>
-        ${d.stats.map(s=>`<article><b>${gameName(s.game)} · ${signed22(s.total)} ${s.game==='holdem'?'фишек':'очков'}</b>
-          <small>Раздач · ${s.hands}　В плюсе · ${s.wins}　Лучший итог · ${signed22(s.best)}</small></article>`).join('')}
-        <h3>Достижения · ${d.badges.filter(b=>b[2]).length}/${d.badges.length}</h3>
+        <small>Мой ID · ${esc(d.user.id)}</small>
+        <article id="funds">${funds(d.wallet)}</article>
+        ${d.admin?'<details id="credits42"><summary>Управление балансами</summary><input id="find42" placeholder="Имя или ID игрока" maxlength="40"><small>До 20 совпадений. Для точного поиска введите ID.</small><div id="people42"></div></details>':''}
+        ${metrics(d.stats)}
+        <details><summary>Достижения · ${d.badges.filter(b=>b[2]).length}/${d.badges.length}</summary>
         ${d.badges.map(([title,hint,yes])=>`<div class="badge24 ${yes?'earned':''}">${yes?'◆':'◇'} ${title}<small>${hint}</small></div>`).join('')}
-        <h3>История раздач</h3><div id="history24"></div>`;
+        </details><h3>История раздач</h3><div id="history24"></div>`;
+      if(!before){
+        showGame(d.stats,d.stats.some(s=>s.game===game)?game:d.stats[0]?.game||game);
+        admin();
+      }
       el('#history24').insertAdjacentHTML('beforeend',d.items.map(hand).join('')||'Здесь появятся завершённые раздачи.');
       el('[data-club="more"]')?.remove();
       if(d.more){
@@ -77,7 +171,7 @@ const club24=(()=>{
     const bot=config.bot.replace(/^@/,'');
     link=config.local?location.origin+'/?room='+payload:
       bot?'https://t.me/'+bot+(config.shortName?'/'+config.shortName:'')+'?startapp='+payload:'';
-    caption='🍍 ANANAS · '+state.settings.title+' · '+gameName(state.settings.game)+
+    caption='🍍 ANANAS · '+state.settings.title+' · '+gameName(state.settings.game)+(state.settings.wallet?' · вход '+state.settings.stack+' фишек':'')+
       ' · #'+state.code+' · '+state.players.length+'/'+state.settings.max;
     el('section').innerHTML=`<article>${esc(caption)}
       <small>${state.management.locked?'Вход закрыт. ':''}${state.management.password?'Пароль передайте отдельно.':''}</small></article>
@@ -122,6 +216,6 @@ const club24=(()=>{
       catch{el('input')?.select();e.target.textContent='Выделено для копирования'}
     }
   });
-  return {open,close,receive,refresh};
+  return {open,close,receive,refresh,credited};
 })();
 boot();

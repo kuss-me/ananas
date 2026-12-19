@@ -108,11 +108,30 @@ io.use((socket,next)=>{
   }
 });
 
+const ownerId=local?'dev1':(process.env.ADMIN_TELEGRAM_ID||'').trim();
+const balances=new Map();
+const balance=id=>balances.get(id)||0;
+function wallet(id){
+  const r=userRoom(id);
+  const reserved=r?.settings.wallet?(r.phase==='playing'?
+    r.startBalances[id]:player22(r,id).stack):0;
+  return {balance:balance(id),reserved,available:balance(id)-reserved};
+}
+function requireOwner(id){
+  if(!ownerId||id!==ownerId) throw Error('Только для владельца приложения');
+}
 const rooms=new Map();
 const membership=new Map();
 const connections=new Map();
-const store=require('./store').openStore(process.env.DB_PATH||
-  path.join(__dirname,'../data',local?'local.sqlite':'ananas.sqlite'));
+let store;
+const databaseUrl=local?'':process.env.DATABASE_URL?.trim();
+if(!local&&process.env.RENDER==='true'&&!databaseUrl)
+  throw Error('В Render → Environment добавьте DATABASE_URL для PostgreSQL');
+
+function afterSave(fn){
+  if(store.flush) store.flush().then(fn,()=>{});
+  else fn();
+}
 
 function freeze(r){
   clearTimeout(r.timer);
@@ -139,19 +158,6 @@ function resume(r){
   else broadcast(r);
 }
 
-for(const r of store.restore()){
-  freeze(r);
-  rooms.set(r.code,r);
-  if(human23(r).every(p=>p.leaving)){
-    destroy(r);
-    continue;
-  }
-  for(const p of human23(r)) membership.set(p.id,r.code);
-  for(const p of human23(r)){
-    if(r.phase==='result'&&p.leaving) remove(r,p.id);
-  }
-}
-
 function beginHand(r){
   const hold=r.settings.game==='holdem';
   r.startBalances=Object.fromEntries(r.players.map(p=>[p.id,hold?p.stack:p.score]));
@@ -169,6 +175,8 @@ function integer(v,min,max,fallback) {
 function settings(raw) {
   const game=raw.game==='pineapple'?'pineapple':'holdem';
 
+  if(raw.wallet===true&&game!=='holdem') throw Error('Баланс доступен только в холдеме');
+  if(raw.wallet===true) amount22(raw.stack,10,10000000);
   const sb=integer(raw.sb,1,100000,5);
   const bb=integer(raw.bb,1,200000,10);
   const stack=integer(raw.stack,10,10000000,1000);
@@ -186,7 +194,8 @@ function settings(raw) {
     timer:integer(raw.timer,0,120,30),
     delay:integer(raw.delay,2,30,5),
     auto:raw.auto!==false,
-    rebuy:raw.rebuy!==false,
+    wallet:raw.wallet===true,
+    rebuy:raw.wallet!==true&&raw.rebuy!==false,
     royalties:raw.royalties!==false
   };
 }
@@ -208,10 +217,14 @@ function userRoom(id) {
 }
 
 function sendUser(id,event,data) {
-  io.to('u:'+id).emit(event,data);
+  if(!store.flush) return io.to('u:'+id).emit(event,data);
+  const payload=structuredClone(data);
+  afterSave(()=>io.to('u:'+id).emit(event,payload));
 }
 
 function add(r,u) {
+  if(r.settings.wallet&&balance(u.id)<r.settings.stack)
+    throw Error('Не хватает фишек. Для входа нужно '+r.settings.stack+', доступно '+balance(u.id));
   if(r.players.length>=r.settings.max)
     throw Error('Нет свободных мест');
 
@@ -370,6 +383,13 @@ function update(r) {
     }
 
   } else if(r.phase==='result') {
+    // Each settled hand is the ledger entry. A seat reserves its stack until exit.
+    if(r.settings.wallet&&r.archived!==r.handNo){
+      for(const p of r.players){
+        const delta=p.stack-r.startBalances[p.id];
+        balances.set(p.id,balance(p.id)+delta);
+      }
+    }
     store.persist(r);
     botRebuy23(r);
     const departing=r.players.filter(p=>p.leaving);
@@ -501,6 +521,7 @@ function between22(r) {
 }
 
 function grant22(r,p,amount,rebuy=false) {
+  if(r.settings.wallet) throw Error('За этим столом нельзя создавать фишки');
   if(r.settings.game!=='holdem')
     throw Error('Фишки доступны только в холдеме');
 
@@ -866,6 +887,7 @@ function canRaise23(r,p){
 }
 
 function addBot23(r,level){
+  if(r.settings.wallet) throw Error('На балансе играют только люди');
 
   if(r.settings.game!=='holdem')
     throw Error('Боты пока доступны только в холдеме');
@@ -1221,7 +1243,7 @@ io.on('connection',socket=>{
   socket.join('u:'+id);
 
   connections.set(id,(connections.get(id)||0)+1);
-  socket.emit('hello',user);
+  afterSave(()=>socket.emit('hello',user));
 
   const current=userRoom(id);
 
@@ -1240,7 +1262,7 @@ io.on('connection',socket=>{
   let since=Date.now();
 
   function on(event,handler) {
-    socket.on(event,(raw,ack)=>{
+    socket.on(event,async(raw,ack)=>{
       try {
         if(Date.now()-since>5000) {
           count=0;
@@ -1250,9 +1272,16 @@ io.on('connection',socket=>{
         if(++count>50) throw Error('Слишком много запросов');
 
         const result=handler(raw||{})||{};
+        let response;
+        try{
+          response=await result;
+          await store.flush?.();
+        }catch{
+          throw Error('Нет связи с базой данных');
+        }
 
         if(typeof ack==='function')
-          ack({ok:true,...result});
+          ack({ok:true,...response});
 
       } catch(e) {
         if(typeof ack==='function')
@@ -1264,7 +1293,30 @@ io.on('connection',socket=>{
   events22(socket,id,on);
   botEvents23(socket,id,on);
 
-  on('profile',raw=>store.profile(id,raw.before));
+  on('profile',async raw=>({
+    ...await store.profile(id,raw.before),wallet:wallet(id),admin:id===ownerId
+  }));
+
+  on('wallet:search',raw=>{
+    requireOwner(id);
+    return Promise.resolve(store.search(String(raw.q||'').trim().slice(0,40)))
+      .then(rows=>({players:rows.map(p=>({...p,balance:balance(p.id)}))}));
+  });
+
+  on('wallet:credit',raw=>{
+    requireOwner(id);
+    const target=String(raw.id||'');
+    const amount=amount22(raw.amount,1,10000000);
+    if(!/^(?:dev)?[0-9]{1,16}$/.test(target)||!(/^[a-f0-9-]{36}$/.test(raw.ref||'')))
+      throw Error('Проверьте получателя и номер начисления');
+    return Promise.resolve(store.credit(raw.ref,id,target,amount)).then(added=>{
+      if(added){
+        balances.set(target,balance(target)+amount);
+        sendUser(target,'credited',{amount,wallet:wallet(target)});
+      }
+      return {added:!!added,balance:balance(target)};
+    });
+  });
 
   on('invite:renew',()=>{
     const r=userRoom(id);
@@ -1334,6 +1386,9 @@ io.on('connection',socket=>{
 
     if(r.locked)
       throw Error('Комната закрыта администратором');
+
+    if(r.settings.wallet&&(raw.acceptTable!==r.uid||raw.acceptStack!==r.settings.stack))
+      return {buyIn:r.settings.stack,table:r.uid,available:balance(id)};
 
     if(r.password22){
       const password=String(raw.password||'').trim();
@@ -1441,18 +1496,42 @@ io.on('connection',socket=>{
   });
 });
 
-function shutdown(){
+async function shutdown(){
   for(const r of rooms.values()){
     freeze(r);
     store.persist(r);
   }
-  store.close();
+  await store.close();
   process.exit(0);
 }
-process.once('SIGINT',shutdown);
-process.once('SIGTERM',shutdown);
-
-server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-  console.log('ANANAS 2.4 — порт '+server.address().port);
-  if(local) console.log('http://127.0.0.1:'+port+'/?dev=1');
+async function start(){
+  store=databaseUrl
+    ?await require('./postgres').openPostgres(databaseUrl)
+    :require('./store').openStore(process.env.DB_PATH||
+      path.join(__dirname,'../data',local?'local.sqlite':'ananas.sqlite'));
+  for(const row of await store.balances()) balances.set(row.player,row.balance);
+  for(const r of await store.restore()){
+    freeze(r);
+    rooms.set(r.code,r);
+    if(human23(r).every(p=>p.leaving)){
+      destroy(r);
+      continue;
+    }
+    for(const p of human23(r)) membership.set(p.id,r.code);
+    for(const p of human23(r)){
+      if(r.phase==='result'&&p.leaving) remove(r,p.id);
+    }
+  }
+  await store.flush?.();
+  process.once('SIGINT',shutdown);
+  process.once('SIGTERM',shutdown);
+  server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
+    console.log('ANANAS 2.4.2 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
+  });
+}
+start().catch(e=>{
+  const code=/^[A-Z0-9_]{2,30}$/.test(e.code||'')?e.code:'';
+  console.error('Ошибка запуска базы данных',code,databaseUrl?'Проверьте DATABASE_URL и доступность PostgreSQL':'Проверьте DB_PATH');
+  process.exit(1);
 });
