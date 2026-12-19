@@ -217,7 +217,7 @@ let st = null;
 let offset = 0;
 let joinCode = '';
 const ui = { modal: null, emoji: false, selected: null, busy: false, online: false, codeInput: '', theme: loadTheme() };
-const form = { maxPlayers: 2, fantasyland: true, turnTimerSec: 60, series: true, scoring: 'standard', pointValue: 1 };
+const form = { maxPlayers: 2, bots: 0, fantasyland: true, turnTimerSec: 60, series: true, scoring: 'standard', pointValue: 1 };
 let pend = { sig: '', place: [] };
 const seen = new Set();
 let fresh = [];
@@ -273,7 +273,7 @@ function cardHtml(c, key, extra, attrs, delay) {
 }
 
 function avatar(p, big, small) {
-  const ini = esc(([...String(p.name)][0] || '?').toUpperCase());
+  const ini = p.bot ? '🤖' : esc(([...String(p.name)][0] || '?').toUpperCase());
   const img = p.photo && !badImg.has(p.photo)
     ? `<img src="${esc(p.photo)}" alt="" decoding="async" referrerpolicy="no-referrer">` : '';
   return `<span class="ava${big ? ' lg' : small ? ' sm' : ''}" style="--h:${hue(p.id)}">${ini}${img}</span>`;
@@ -358,19 +358,21 @@ function headerHtml(stat) {
 function settingsTags(s) {
   return [
     `👥 до ${s.maxPlayers}`,
+    s.bots ? `🤖 Боты: ${s.bots}` : '',
     s.turnTimerSec ? `⏱ ${s.turnTimerSec} с` : '⏱ без таймера',
     s.scoring === 'standard' ? 'Стандарт 1-6 + роялти' : 'Без роялти',
     s.series ? 'Серия партий' : 'Одна партия',
     s.fantasyland && s.series ? 'Fantasyland' : 'Без Fantasyland',
     `🪙 ${s.pointValue} за очко`,
-  ].map((t) => `<span class="tag">${t}</span>`).join('');
+  ].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
 }
 
 function homeScreen() {
   return `<div class="view" data-k="v-home"><div class="screen">
     <div class="hero"><div class="logo">♠</div><h1>Китайский покер</h1><p>Pineapple OFC · играйте с друзьями в Telegram</p></div>
     <div class="glass pad row">${avatar(me, true)}<div class="grow"><b>${esc(me.name)}</b><div class="hint">Вы в игре</div></div></div>
-    <button class="btn primary big" data-act="create-open">Создать комнату</button>
+    <button class="btn primary big" data-act="bot-open">🤖 Играть с ботом</button>
+    <button class="btn big" data-act="create-open">Создать комнату</button>
     <div class="glass join"><input id="code" inputmode="numeric" maxlength="4" placeholder="Код комнаты" value="${esc(ui.codeInput)}">
       <button class="btn" data-act="join">Войти</button></div>
     <button class="btn ghost" data-act="rules">Правила и подсказки</button></div></div>`;
@@ -487,7 +489,7 @@ function resultDock() {
       p.nextFl > 0 ? `<span class="badge gold">FL ↻ ${p.nextFl}</span>` : '',
       scoopB,
     ].join('');
-    return `<div class="res" data-k="r-${esc(p.id)}">${avatar({ id: p.id, name: p.name }, false, true)}
+    return `<div class="res" data-k="r-${esc(p.id)}">${avatar({ id: p.id, name: p.name, bot: !!(st.players.find((q) => q.id === p.id) || {}).bot }, false, true)}
       <div class="nm"><b>${esc(p.name)}${p.id === me.id ? ' (вы)' : ''}</b>${badges}</div>${vs}
       <div class="delta ${p.delta > 0 ? 'pos' : p.delta < 0 ? 'neg' : ''}">${fmt(p.delta)}${pv > 1 ? `<small>${fmt(p.delta * pv)} 🪙</small>` : ''}</div></div>`;
   }).join('');
@@ -532,17 +534,19 @@ function tableScreen() {
     </div></div></div>${dockHtml()}</div>`;
 }
 
-function segHtml(key, type, opts, cur, disabled) {
+function segHtml(key, type, opts, cur, disabled, min) {
   return `<div class="seg">${opts.map((o) =>
-    `<button data-act="f" data-k="${key}" data-t="${type}" data-v="${o[0]}" class="${String(cur) === String(o[0]) ? 'on' : ''}" ${disabled ? 'disabled' : ''}>${o[1]}</button>`).join('')}</div>`;
+    `<button data-act="f" data-k="${key}" data-t="${type}" data-v="${o[0]}" class="${String(cur) === String(o[0]) ? 'on' : ''}" ${disabled || (min !== undefined && Number(o[0]) < min) ? 'disabled' : ''}>${o[1]}</button>`).join('')}</div>`;
 }
 
 function modalHtml() {
   if (ui.modal === 'create') {
     return `<div class="overlay" data-k="m-create" data-act="close"><div class="modal glass" data-stop="1">
       <h2>Новая комната</h2>
-      <h4>Игроков за столом</h4>${segHtml('maxPlayers', 'n', [[2, '2'], [3, '3'], [4, '4']], form.maxPlayers)}
-      <div class="hint" style="margin-top:6px">Начать можно и в неполном составе, от 2 игроков.</div>
+      <h4>Боты</h4>${segHtml('bots', 'n', [[0, 'Нет'], [1, '1 бот'], [2, '2 бота']], form.bots)}
+      <div class="hint" style="margin-top:6px">${form.bots === 0 ? 'Играйте с друзьями или добавьте бота для тренировки.' : form.maxPlayers === form.bots + 1 ? 'Только вы и боты: игра начнётся сразу.' : 'Боты займут места, остальные места займут друзья.'}</div>
+      <h4>Игроков за столом</h4>${segHtml('maxPlayers', 'n', [[2, '2'], [3, '3'], [4, '4']], form.maxPlayers, false, form.bots + 1)}
+      <div class="hint" style="margin-top:6px">${form.bots ? 'Боты тоже занимают место за столом.' : 'Начать можно и в неполном составе, от 2 игроков.'}</div>
       <h4>Таймер на ход</h4>${segHtml('turnTimerSec', 'n', [[30, '30 с'], [60, '60 с'], [90, '90 с'], [0, 'Без']], form.turnTimerSec)}
       <h4>Подсчёт очков</h4>${segHtml('scoring', 's', [['standard', 'Стандарт 1-6'], ['simple', 'Без роялти']], form.scoring)}
       <h4>Формат</h4>${segHtml('series', 'b', [[true, 'Серия партий'], [false, 'Одна партия']], form.series)}
@@ -711,7 +715,8 @@ function submit() {
 
 function act(name, el) {
   switch (name) {
-    case 'create-open': ui.modal = 'create'; render(); break;
+    case 'create-open': form.bots = 0; ui.modal = 'create'; render(); break;
+    case 'bot-open': form.bots = 1; form.maxPlayers = Math.max(form.maxPlayers, 2); ui.modal = 'create'; render(); break;
     case 'rules': ui.modal = 'rules'; render(); break;
     case 'leave-ask': ui.modal = 'leave'; render(); break;
     case 'close': ui.modal = null; render(); break;
@@ -720,6 +725,7 @@ function act(name, el) {
       const v = el.dataset.v;
       form[el.dataset.k] = t === 'n' ? Number(v) : t === 'b' ? v === 'true' : v;
       if (el.dataset.k === 'series' && !form.series) form.fantasyland = false;
+      if (el.dataset.k === 'bots' && form.maxPlayers < form.bots + 1) form.maxPlayers = form.bots + 1;
       render();
       break;
     }
@@ -863,14 +869,14 @@ window.addEventListener('pointerup', () => {
   const d = drag;
   drag = null;
   if (d.moved) {
-    suppressClickUntil = Date.now() + 300;
+    suppressClickUntil = Date.now() + 80;
     endDrag(d);
     if (d.line) placeCard(d.i, d.line);
     else doRender();
   } else {
     ui.selected = ui.selected === d.i ? null : d.i;
     haptic('light');
-    suppressClickUntil = Date.now() + 250;
+    suppressClickUntil = Date.now() + 80;
     render();
   }
 });

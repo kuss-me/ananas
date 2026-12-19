@@ -43,7 +43,7 @@ function reply(ack: unknown, data: object) {
 }
 
 function broadcast(room: Room) {
-  for (const p of room.players) io.to("user:" + p.id).emit("state", room.view(p.id));
+  for (const p of room.players) if (!p.isBot) io.to("user:" + p.id).emit("state", room.view(p.id));
 }
 
 function newCode(): string {
@@ -63,8 +63,12 @@ function sanitizeSettings(r: any): RoomSettings {
   const mp = Number(r?.maxPlayers);
   const t = Number(r?.turnTimerSec);
   const pv = Math.round(Number(r?.pointValue));
+  const bots = (Number(r?.bots) === 2 ? 2 : Number(r?.bots) === 1 ? 1 : 0) as RoomSettings["bots"];
+  // за столом должно хватать мест: сам игрок плюс все боты
+  const seats = Math.max(mp === 3 || mp === 4 ? mp : 2, bots + 1);
   return {
-    maxPlayers: (mp === 3 || mp === 4 ? mp : 2) as RoomSettings["maxPlayers"],
+    bots,
+    maxPlayers: seats as RoomSettings["maxPlayers"],
     fantasyland: r?.fantasyland !== false,
     turnTimerSec: ([0, 30, 60, 90].includes(t) ? t : 60) as RoomSettings["turnTimerSec"],
     series: r?.series !== false,
@@ -133,6 +137,8 @@ io.on("connection", (socket) => {
     userRoom.set(id, code);
     reply(ack, { ok: true, code });
     broadcast(room);
+    // «только вы и боты»: свободных мест нет, ждать некого, раздаём сразу
+    if (room.settings.bots > 0 && room.isFull) room.start(id);
   });
 
   socket.on("room:join", (raw, ack) => {
