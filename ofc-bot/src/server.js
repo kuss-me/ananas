@@ -1555,7 +1555,7 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.4 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.5 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }
@@ -1564,3 +1564,4 @@ start().catch(e=>{
   console.error('Ошибка запуска базы данных',code,databaseUrl?'Проверьте DATABASE_URL и доступность PostgreSQL':'Проверьте DB_PATH');
   process.exit(1);
 });
+

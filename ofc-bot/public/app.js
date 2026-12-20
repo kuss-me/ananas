@@ -105,7 +105,7 @@ function card(c,attrs='',extra='') {
     four&&c.s==='c'?'four-c':
     ['h','d'].includes(c.s)?'red':'';
 
-  return `<span class="card ${color} ${extra}" ${attrs}>
+  return `<span data-face="${c.r}${c.s}" class="card ${color} ${extra}" ${attrs}>
     <span>${ranks[c.r]||c.r}</span>
     <span>${suits[c.s]}</span>
   </span>`;
@@ -468,7 +468,7 @@ function originalHoldemControls() {
   const min=Math.min(max,state.price+state.minRaise);
 
   return `
-    <div class="row between">
+    <div class="turn45 row between">
       <b>Ваш ход</b>
       <span class="timer" data-timer></span>
     </div>
@@ -481,14 +481,14 @@ function originalHoldemControls() {
         ).join('')}
       </div>
 
-      <input id="raiseSlider" type="range"
+      <div class="raise45"><input id="raiseSlider" type="range"
         min="${min}" max="${max}" value="${min}">
 
       <div class="row">
         <input id="raiseAmount" type="number"
           min="${min}" max="${max}" value="${min}">
         ${btn('Олл-ин','allin','small')}
-      </div>
+      </div></div>
     `:''}
 
     <div class="actions">
@@ -508,7 +508,7 @@ const lines=['top','middle','bottom'];
 const caps={top:3,middle:5,bottom:5};
 
 function pineappleBoard(p,mine) {
-  return `<div class="ofc-board ${mine?'':'small-cards'}">
+  return `<div data-seat="${esc(p.id)}" class="ofc-board ${mine?'':'small-cards'}">
     <div class="row">
       <b>${isBot23(p.id)?'🤖 ':''}${esc(p.name)}</b>
       <span>${p.score>0?'+':''}${p.score}</span>
@@ -587,7 +587,7 @@ function pineappleControls() {
     </div>
 
     <div class="actions">
-      ${btn('Сбросить','reset')}
+      ${btn('Вернуть','reset')}
       ${btn('Готово','submit','primary',
         placed.length!==need?'disabled':'')}
     </div>
@@ -663,12 +663,14 @@ function render() {
   else if(screen==='rules') content=rules();
   else content=home();
 
+  const before45=play45.snapshot();
   app.classList.toggle('playing44',!!state&&state.phase!=='lobby');
   app.classList.toggle('pine44',state?.settings.game==='pineapple');
   app.classList.toggle('result44',state?.phase==='result');
   app.innerHTML=header()+
     (!online?'<div class="offline">Переподключение…</div>':'')+
     content;
+  play45.update(before45);
 
   tick();
 }
@@ -947,7 +949,9 @@ async function boot() {
     });
 
     socket.on('state',s=>{
-      const sig=s.code+':'+s.version;
+      const sig=s.settings.game==='pineapple'
+        ?JSON.stringify([s.code,s.handNo,s.phase,s.street,s.turnId,s.players.find(p=>p.id===me.id)?.cards])
+        :s.code+':'+s.version;
 
       if(activeVersion!==sig) {
         selected=null;
@@ -1613,7 +1617,7 @@ function seat21(p,pos){
 
   let hand='';
 
-  if(p.cards?.length){
+  if(!p.fold&&p.cards?.length){
 
     hand=cards(p.cards);
 
@@ -1624,7 +1628,7 @@ function seat21(p,pos){
 
   const last=p.last||'';
 
-  return `<div class="player21
+  return `<div data-seat="${esc(p.id)}" class="player21
     ${mine?'me21':''}
     ${active?'active21':''}
     ${p.fold?'folded':''}
@@ -1683,7 +1687,7 @@ function bet21(p,pos){
     by=25;
   }
 
-  return `<div class="bet21"
+  return `<div data-bet="${esc(p.id)}" class="bet21"
     style="--bx:${bx}%;--by:${by}%">
 
     <span class="poker-chip21"></span>
@@ -1934,36 +1938,12 @@ const observer21=new MutationObserver(()=>{
       previousHand21=hand;
       previousBoard21=0;
 
-      const holes=app.querySelectorAll('.hole21 .card');
-
-      holes.forEach((el,i)=>{
-
-        el.classList.add('deal21');
-        el.style.animationDelay=(i*.025)+'s';
-
-      });
-
       sound21('card');
     }
 
     const length=state.board?.length||0;
 
     if(length>previousBoard21){
-
-      const community=app.querySelectorAll(
-        '.community21 .card:not(.blank)'
-      );
-
-      for(let i=previousBoard21;i<length;i++){
-
-        if(community[i]){
-
-          community[i].classList.add('deal21');
-
-          community[i].style.animationDelay=
-            ((i-previousBoard21)*.11)+'s';
-        }
-      }
 
       previousBoard21=length;
 
@@ -2950,7 +2930,7 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4.4')
+    .replace('v2.2','v2.4.5')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
 
   return original.replace(
@@ -3636,17 +3616,13 @@ holdemControls=function(){
 
   const result=ownHand23();
 
-  if(!result) return old;
-
+  const hero=state.players.find(p=>p.id===me.id);
+  if(!hero||hero.fold||hero.cards?.length!==2) return old;
   return `
-    <div class="hand-label23">
-
-      <span>Ваша комбинация</span>
-
-      <strong>${label23(result.value)}</strong>
-
+    <div class="odds45">
+      <strong>${result?label23(result.value):'Префлоп'}</strong>
+      <span id="chance45">Считаем…</span>
     </div>
-
     ${old}
   `;
 };
@@ -3727,5 +3703,7 @@ observer23.observe(app,{
 });
 
 // END ANANAS CLIENT 23
+
+
 
 
