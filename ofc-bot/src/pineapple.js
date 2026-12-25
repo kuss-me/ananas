@@ -24,6 +24,8 @@ function begin(room) {
 
   for(const p of room.players) {
     p.board={top:[],middle:[],bottom:[]};
+    p.fantasy=p.nextFantasy||0;
+    p.nextFantasy=0;
     p.discards=[];
     p.cards=[];
   }
@@ -35,11 +37,27 @@ function deal(room) {
   const n=room.street===0 ? 5:3;
 
   for(const p of room.players) {
-    p.cards=room.deck.splice(0,n);
+    if(p.fantasy&&room.street>0)continue;
+    p.cards=room.deck.splice(0,p.fantasy||n);
     p.done=false;
   }
 
-  room.turn=(room.button+1)%room.players.length;
+  advance(room,room.button);
+}
+
+// Set fantasy boards privately before anyone shows open cards.
+function advance(room,after){
+  for(const fantasy of [true,false]){
+    for(let n=1;n<=room.players.length;n++){
+      const i=(after+n)%room.players.length;
+      const p=room.players[i];
+      if(!p.done&&!!p.fantasy===fantasy){
+        room.turn=i;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function action(room,id,data) {
@@ -49,7 +67,7 @@ function action(room,id,data) {
 
   if(!p || p.id!==id) throw Error('Сейчас не ваш ход');
 
-  const expected=room.street===0?5:2;
+  const expected=p.fantasy?13:room.street===0?5:2;
   const moves=data.moves;
 
   if(!Array.isArray(moves)||moves.length!==expected)
@@ -83,24 +101,14 @@ function action(room,id,data) {
   for(let i=0;i<p.cards.length;i++)
     if(!used.has(i)) p.discards.push(p.cards[i]);
 
-  room.moves24?.push({street:room.street,name:p.name,action:moves.map(m=>
+  room.moves24?.push({street:room.street,name:p.name,action:p.fantasy?"Фантазия · "+p.fantasy:moves.map(m=>
     ({top:'верх',middle:'центр',bottom:'низ'})[m.line]).join(', ')});
   p.board=target;
   p.cards=[];
   p.done=true;
 
-  const count=room.players.length;
-
-  for(let n=1;n<=count;n++) {
-    const i=(room.turn+n)%count;
-
-    if(!room.players[i].done) {
-      room.turn=i;
-      return;
-    }
-  }
-
-  if(room.street===4) finish(room);
+  if(advance(room,room.turn))return;
+  if(room.street===4||room.players.every(x=>x.fantasy)) finish(room);
   else {
     room.street++;
     deal(room);
@@ -109,20 +117,7 @@ function action(room,id,data) {
 
 function automatic(room) {
   const p=room.players[room.turn];
-  const left={};
-
-  for(const l of LINES)
-    left[l]=CAPS[l]-p.board[l].length;
-
-  const moves=[];
-  const count=room.street===0?5:2;
-
-  for(let i=0;i<count;i++) {
-    const line=['bottom','middle','top'].find(l=>left[l]>0);
-    moves.push({i,line});
-    left[line]--;
-  }
-
+  const moves=require('./ofc-bot').choose(p.board,p.cards,'expert',room.settings.royalties);
   action(room,p.id,{moves});
 }
 
@@ -160,6 +155,14 @@ function settle(points,stacks,rate,button){
   winners.sort((a,b)=>b.remainder-a.remainder||a.order-b.order);
   for(let i=0;i<left;i++) chips[winners[i].i]++;
   return chips;
+}
+
+function fantasyAward(values,active){
+  const [top,middle,bottom]=values;
+  if(compare(bottom,middle)<0||compare(middle,top)<0)return 0;
+  if(active)return top[0]===3||bottom[0]>=7?14:0;
+  if(top[0]===3)return 17;
+  return top[0]===1&&top[1]>=12?top[1]+2:0;
 }
 
 function finish(room) {
@@ -204,6 +207,8 @@ function finish(room) {
     winners:p.map((x,i)=>{
       const h=hands[i];
 
+      x.nextFantasy=fantasyAward(h.v,x.fantasy);
+      const bonus=x.nextFantasy?' · '+(x.fantasy?'Удержание':'Фантазия')+' ×'+x.nextFantasy:'';
       x.score+=h.delta;
       if(chips) x.stack+=chips[i];
 
@@ -211,7 +216,7 @@ function finish(room) {
         name:x.name,
         amount:h.delta,
         ...(chips?{chips:chips[i]}:{}),
-        label:h.foul?'Фол':'Роялти: '+h.royalty
+        label:h.foul?'Фол':'Роялти: '+h.royalty+bonus
       };
     })
   };
@@ -229,7 +234,10 @@ function view(room,id) {
       online:x.online,
       score:x.score,
       stack:x.stack,
-      board:x.board,
+      fantasy:x.fantasy||0,
+      nextFantasy:x.nextFantasy||0,
+      board:x.fantasy&&x.id!==id&&room.phase==='playing'
+        ?{top:[],middle:[],bottom:[]}:x.board,
       done:x.done,
       cards:x.id===id?x.cards||[]:[],
       discards:x.id===id?x.discards||[]:[]
@@ -237,4 +245,4 @@ function view(room,id) {
   };
 }
 
-module.exports={begin,action,automatic,view,settle};
+module.exports={begin,action,automatic,view,settle,fantasyAward,royalties};

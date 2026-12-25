@@ -146,7 +146,7 @@ const play45=(()=>{
     const rest=placed.filter(p=>p.i!==i);
     const hero=state.players.find(p=>p.id===me.id);
     if(line){
-      if(rest.length>=(state.street===0?5:2))toast('Уже выбрано достаточно карт');
+      if(rest.length>=need46(hero))toast('Уже выбрано достаточно карт');
       else if(hero.board[line].length+rest.filter(p=>p.line===line).length>=caps[line])toast('Ряд заполнен');
       else {placed=[...rest,{i,line}];haptic()}
     }else if(target)placed=rest;

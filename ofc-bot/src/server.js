@@ -359,7 +359,7 @@ function update(r) {
   if(r.phase==='playing') {
     const p=r.players[r.turn];
 
-    const seconds=p.online?r.settings.timer:
+    const seconds=p.online?(p.fantasy&&r.settings.timer?Math.max(90,r.settings.timer):r.settings.timer):
       Math.min(8,r.settings.timer||8);
 
     if(seconds) {
@@ -1555,7 +1555,7 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.5 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.6 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }

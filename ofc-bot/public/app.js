@@ -346,7 +346,10 @@ function rules() {
       <p>За каждую выигранную линию начисляется очко.
       За победу во всех трёх линиях — ещё три очка.</p>
 
-      <p>Для расстановки нажмите на карту, затем на ряд.</p>
+      <p>Нажмите на карту и ряд или перетащите карту.</p>
+      <h3>Прогрессивная фантазия</h3>
+      <p>Без фола пара дам в верхнем ряду даёт 14 карт на следующую раздачу, короли — 15, тузы — 16, тройка — 17.</p>
+      <p>Разложите 13 карт за один ход. Остальные уйдут в сброс. Соперники увидят раскладку при вскрытии. Для удержания соберите тройку сверху или каре и сильнее снизу без фола. Следующая фантазия даст 14 карт.</p>
     `}
 
     ${btn('Понятно','home','primary')}
@@ -482,7 +485,7 @@ function originalHoldemControls() {
       </div>
 
       <div class="raise45"><input id="raiseSlider" type="range"
-        min="${min}" max="${max}" value="${min}">
+        min="${min}" step="5" max="${min+5*Math.ceil((max-min)/5)}" value="${min}" aria-label="Ставка с шагом 5" aria-valuetext="${min}">
 
       <div class="row">
         <input id="raiseAmount" type="number"
@@ -507,10 +510,20 @@ function originalHoldemControls() {
 const lines=['top','middle','bottom'];
 const caps={top:3,middle:5,bottom:5};
 
+function need46(p){return p.fantasy?13:state.street===0?5:2}
+function foul46(p){
+  const values=lines.map(l=>{
+    const row=p.board[l].concat(placed.filter(m=>m.line===l).map(m=>p.cards[m.i]));
+    if(row.length!==caps[l])return null;
+    return evaluate23(row);
+  });
+  return values.some((v,i)=>v&&values.slice(0,i).some(u=>u&&compare23(u,v)>0));
+}
 function pineappleBoard(p,mine) {
   return `<div data-seat="${esc(p.id)}" class="ofc-board ${mine?'':'small-cards'}">
     <div class="row">
       <b>${isBot23(p.id)?'🤖 ':''}${esc(p.name)}</b>
+      ${p.fantasy?`<span class="star46" title="Фантазия">★${p.fantasy}</span>`:''}
       <span>${p.score>0?'+':''}${p.score}</span>
       ${state.settings.pointValue?`<span class="tag">${p.stack} фиш.</span>`:''}
       ${state.turnId===p.id?'●':''}
@@ -543,8 +556,8 @@ function pineappleTable() {
   const mine=state.players.find(x=>x.id===me.id);
 
   return `<div class="ofc-table">
-    <div class="round44">№${state.handNo} · Улица ${state.street+1}/5
-      ${mine.discards?.length?`<span>Сброс · ${mine.discards.map(c=>(ranks[c.r]||c.r)+suits[c.s]).join(' ')}</span>`:''}
+    <div class="round44">№${state.handNo} · ${mine.fantasy?`★ Фантазия · ${mine.fantasy} карт`:`Улица ${state.street+1}/5`}
+      ${!mine.fantasy&&mine.discards?.length?`<span>Сброс · ${mine.discards.map(c=>(ranks[c.r]||c.r)+suits[c.s]).join(' ')}</span>`:''}
     </div>
 
     <div class="ofc-opponents">
@@ -565,19 +578,19 @@ function pineappleControls() {
     const p=state.players.find(x=>x.id===state.turnId);
 
     return `<div class="center waiting44">
-      Ходит ${esc(p?.name)} · <span data-timer></span>
+      ${p?.fantasy?"★ Фантазия":"Ходит"} ${esc(p?.name)} · <span data-timer></span>
     </div>`;
   }
 
-  const need=state.street===0?5:2;
+  const need=need46(mine);
 
   return `
     <div class="row between place44">
-      <b>Расставьте ${placed.length}/${need}</b>
+      <b>${foul46(mine)?"⚠ Фол":mine.fantasy?"★ Фантазия":"Расставьте"} ${placed.length}/${need}</b>
       <span class="timer" data-timer></span>
     </div>
 
-    <div class="cards">
+    <div class="cards ${mine.fantasy?'fantasy46':''}">
       ${mine.cards.map((c,i)=>
         placed.some(x=>x.i===i)?
           '<span class="card blank"></span>':
@@ -588,7 +601,7 @@ function pineappleControls() {
 
     <div class="actions">
       ${btn('Вернуть','reset')}
-      ${btn('Готово','submit','primary',
+      ${btn(mine.fantasy?'Готово · сброс '+(mine.fantasy-13):'Готово','submit','primary',
         placed.length!==need?'disabled':'')}
     </div>
   `;
@@ -804,7 +817,7 @@ document.addEventListener('click',async e=>{
       input.value=Math.min(Number(input.max),
         Math.max(Number(input.min),value));
 
-      slider.value=input.value;
+      syncBet46(input,slider);
       break;
     }
 
@@ -823,7 +836,7 @@ document.addEventListener('click',async e=>{
 
       const p=state.players.find(x=>x.id===me.id);
       const line=el.dataset.line;
-      const need=state.street===0?5:2;
+      const need=need46(p);
 
       if(placed.length>=need) {
         toast('Нажмите «Готово»');
@@ -877,17 +890,22 @@ document.addEventListener('submit',async e=>{
   await send('create',data);
 });
 
+function syncBet46(input,slider){
+  slider.value=input.value===input.max?slider.max:input.value;
+  slider.setAttribute('aria-valuetext',input.value);
+}
 document.addEventListener('input',e=>{
   const t=e.target;
 
   if(t.id==='code')
     t.value=t.value.replace(/\D/g,'').slice(0,4);
 
-  if(t.id==='raiseSlider')
-    document.getElementById('raiseAmount').value=t.value;
-
-  if(t.id==='raiseAmount')
-    document.getElementById('raiseSlider').value=t.value;
+  if(t.id==='raiseSlider'){
+    const input=document.getElementById('raiseAmount');
+    input.value=Math.min(Number(input.max),Number(t.value));
+    t.setAttribute('aria-valuetext',input.value);
+  }
+  if(t.id==='raiseAmount')syncBet46(t,document.getElementById('raiseSlider'));
 });
 
 document.addEventListener('change',e=>{
@@ -2930,7 +2948,7 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4.5')
+    .replace('v2.2','v2.4.6')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
 
   return original.replace(
@@ -3501,6 +3519,7 @@ function evaluate23(list){
       straight=5;
   }
 
+  if(list.length===3)return [shape==='3'?3:shape==='21'?1:0,...values];
   if(straight&&flush) return [8,straight];
 
   if(shape==='41') return [7,...values];

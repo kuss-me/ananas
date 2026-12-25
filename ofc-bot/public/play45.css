@@ -56,3 +56,18 @@
   #app.playing44 .table-layout{--panel:164px}
   #app.playing44 .dock .bank22 .btn{font-size:11px}
 }
+.star46,.pine44 .round44:has(+.ofc-opponents+.ofc-board .star46){color:#ffdc81}
+#app.playing44 .dock .fantasy46{
+ display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px;
+ width:min(100%,400px);align-self:center;justify-items:center
+}
+#app.playing44 .dock .fantasy46 .card{
+ width:min(100%,clamp(28px,4.7dvh,41px));font-size:clamp(13px,2.3dvh,19px);
+ border-radius:5px;height:auto
+}
+@media(max-height:700px){
+ #app.playing44 .dock .fantasy46 .card{width:min(100%,26px);font-size:12px}
+}
+@media(max-height:570px) and (min-width:551px){
+ #app.playing44 .dock .fantasy46{grid-template-columns:repeat(17,minmax(0,1fr));width:min(100%,620px)}
+}
