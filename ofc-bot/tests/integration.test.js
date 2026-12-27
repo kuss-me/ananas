@@ -325,6 +325,21 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:100000
   await stop();port=await start();a=await connect(port,1);
   assert.equal((await a.send('profile')).wallet.balance,spin.spin.after-5);
   assert.equal((await a.send('slots:info')).demo,demo.spin.after);
+  const extra=[];
+  for(let id=3;id<=23;id++)extra.push(await connect(port,id));
+  const first=await a.send('wallet:search');
+  const second=await a.send('wallet:search',{offset:20});
+  assert.equal(first.total,23);
+  assert.equal(first.online,22);
+  assert.ok(first.more&&!second.more);
+  assert.equal(new Set([...first.players,...second.players].map(p=>p.id)).size,23);
+  assert.equal((await a.send('wallet:search',{online:true,offset:20})).players.length,2);
+  assert.equal((await a.send('wallet:search',{q:'2'})).players[0].online,false);
+  const duplicate=await connect(port,3);
+  assert.equal((await a.send('wallet:search')).online,22);
+  duplicate.ws.close();
+  extra[1].ws.close();
+  await new Promise(resolve=>setTimeout(resolve,200));
+  assert.equal((await a.send('wallet:search',{online:true})).online,21);
+  assert.equal((await extra[0].send('wallet:search',{online:true})).ok,false);
 });
-
-

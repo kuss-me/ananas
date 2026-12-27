@@ -1308,6 +1308,7 @@ io.on('connection',socket=>{
   socket.join('u:'+id);
 
   connections.set(id,(connections.get(id)||0)+1);
+  if(ownerId&&connections.get(id)===1)sendUser(ownerId,'presence:changed',{});
   afterSave(()=>socket.emit('hello',{...user,admin:id===ownerId}));
 
   const current=userRoom(id);
@@ -1406,10 +1407,13 @@ io.on('connection',socket=>{
     detach(r,player22(r,id));
   });
 
-  on('wallet:search',raw=>{
+  on('wallet:search',async raw=>{
     requireOwner(id);
-    return Promise.resolve(store.search(String(raw.q||'').trim().slice(0,40)))
-      .then(rows=>({players:rows.map(p=>({...p,...wallet(p.id)}))}));
+    const offset=amount22(raw.offset??0,0,100000000);
+    const ids=[...connections.keys()];
+    const {players,total}=await store.search(String(raw.q||'').trim().slice(0,40),offset,raw.online===true?ids:null);
+    return {total,online:ids.length,more:players.length>20,
+      players:players.slice(0,20).map(p=>({...p,online:connections.has(p.id),...wallet(p.id)}))};
   });
 
   function adjust(raw,direction){
@@ -1601,6 +1605,7 @@ io.on('connection',socket=>{
     }
 
     connections.delete(id);
+    if(ownerId)sendUser(ownerId,'presence:changed',{});
 
     const r=userRoom(id);
     if(!r) return;
@@ -1656,7 +1661,7 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.12 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.13 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }

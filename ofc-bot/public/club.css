@@ -54,3 +54,8 @@
 .club24 form.adjust43{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .adjust43 input{grid-column:1/-1}
 .club24 .adjust43 .red{background:#ff748c1c;color:#ff9baf;border:1px solid #ff748c55}
+.directory49{margin:10px 0}
+#pager49[hidden]{display:none}
+#people42 .live49,#online49{color:#86e6bb}
+#people42 .user42>span{min-width:0;overflow-wrap:anywhere}
+#people42 .user42>b{flex:none}

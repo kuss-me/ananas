@@ -57,3 +57,11 @@
 #records48 article{margin-top:5px}
 #more48[hidden]{display:none}
 @media(max-height:700px){.slot48{gap:7px}.machine48{gap:6px}.window48{height:84px}}
+.pays48>div{align-items:center;padding:3px 0}
+.triple49,.triple49>i{display:flex;align-items:center;gap:4px}
+.triple49>i{gap:0;min-width:66px;font:normal 17px/1.2 sans-serif}
+.triple49 svg{height:22px;width:22px}
+.triple49 .seven48{font-size:21px;width:18px;text-shadow:1px 1px #ffba68}
+.pays48>div:last-child{background:linear-gradient(90deg,#ffbf4117,transparent);font-weight:bold}
+#message48{overflow-wrap:anywhere}
+.labels49,.pays48>div{display:grid;grid-template-columns:minmax(0,1fr) 60px 40px}.labels49{color:#bfcce0;margin-top:6px;font-size:11px}.labels49 span:last-child{text-align:right}.pays48 b{text-align:center}.labels49 span:nth-child(2){text-align:center}@media(max-width:355px){.triple49{font-size:10px}.triple49 svg{height:17px;width:17px}.triple49>i{min-width:51px;font-size:13px}}

@@ -96,11 +96,14 @@ async function openPostgres(connection){
         WHERE id=$2 AND rating=$3 AND EXISTS(${guard})`,[generation,id,expected]);
       return result.rowCount;
     },
-    async search(q){
+    async search(q,offset=0,ids=null){
       await tail;
-      return (await pool.query(`SELECT id,name,rating FROM ananas_profiles
-        WHERE strpos(id,$1)>0 OR strpos(lower(name),lower($1))>0
-        ORDER BY (id=$1) DESC,joined DESC LIMIT 20`,[q])).rows;
+      const {rows}=await pool.query(`SELECT id,name,rating,joined::float8 FROM ananas_profiles
+        WHERE (strpos(id,$1)>0 OR strpos(lower(name),lower($1))>0)
+        AND ($2::text[] IS NULL OR id=ANY($2::text[]))
+        ORDER BY (id=$1) DESC,joined DESC,id LIMIT 21 OFFSET $3`,[q,ids,offset]);
+      const total=Number((await pool.query('SELECT count(*) n FROM ananas_profiles')).rows[0].n);
+      return {players:rows,total};
     },
     async adjust(ref,admin,id,amount,direction){
       await tail;

@@ -69,9 +69,13 @@ function openStore(file){
         SELECT player,amount*direction amount FROM credits UNION ALL SELECT player,coalesce(chips,delta) FROM hands WHERE wallet=1
       ) GROUP BY player`).all();
     },
-    search(q){
-      return db.prepare(`SELECT id,name,rating FROM profiles WHERE instr(id,?) OR instr(foldCase(name),?)
-        ORDER BY (id=?) DESC,joined DESC LIMIT 20`).all(q,q.toLowerCase(),q);
+    search(q,offset=0,ids=null){
+      const players=db.prepare(`SELECT id,name,rating,joined FROM profiles
+        WHERE (instr(id,?) OR instr(foldCase(name),?))
+        AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))
+        ORDER BY (id=?) DESC,joined DESC,id LIMIT 21 OFFSET ?`)
+        .all(q,q.toLowerCase(),ids?1:null,JSON.stringify(ids),q,offset);
+      return {players,total:db.prepare('SELECT count(*) n FROM profiles').get().n};
     },
     adjust(ref,admin,id,amount,direction){
       return db.prepare(`INSERT OR IGNORE INTO credits(ref,admin,player,amount,at,direction)

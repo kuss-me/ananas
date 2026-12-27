@@ -10,7 +10,9 @@ const club24=(()=>{
   const action=(key,title)=>`<button type="button" class="btn small" data-club="${key}">${title}</button>`;
   let mode='',link='',caption='',page=0;
 
+  let stopPresence=()=>{};
   function close(){
+    stopPresence();
     mode='';
     panel.close();
     panel.replaceChildren();
@@ -84,18 +86,35 @@ const club24=(()=>{
     if(!me?.admin)return;
     el('section').innerHTML=`<div id="credits42">
       <input id="find42" type="search" placeholder="Поиск по имени или ID" maxlength="40" aria-label="Поиск игрока">
-      <small>До 20 игроков. Для точного поиска введите ID.</small>
+      <div class="switch42 directory49">
+        <button id="all49" aria-pressed="true">Все</button>
+        <button id="online49" aria-pressed="false">Онлайн</button>
+      </div>
+      <small>Онлайн — приложение подключено к серверу.</small>
       <div id="people42"></div>
+      <div class="row between directory49" id="pager49"><button class="btn small" id="prev49">‹ Назад</button><small id="range49"></small><button class="btn small" id="next49">Далее ›</button></div>
     </div>`;
     const search=el('#find42'),list=el('#people42');
-    let request=0;
+    const all=el('#all49'),live=el('#online49'),prev=el('#prev49'),next=el('#next49'),range=el('#range49'),pager=el('#pager49');
+    let request=0,offset=0,onlineOnly=false,detail=false,wait;
     function find(){
+      if(!list.isConnected)return;
+      clearTimeout(wait);wait=null;
+      detail=false;
+      prev.disabled=next.disabled=true;
       const seq=++request;
-      socket.timeout(8000).emit('wallet:search',{q:search.value},(err,d)=>{
+      socket.timeout(8000).emit('wallet:search',{q:search.value,online:onlineOnly,offset},(err,d)=>{
         if(seq!==request||!list.isConnected)return;
         if(err||!d?.ok){list.textContent='Не удалось загрузить игроков';return}
-        list.innerHTML=d.players.map((p,i)=>`<button type="button" class="user42" data-index="${i}"><span>${esc(p.name)}<small>ID ${esc(p.id)} · Рейтинг ${number(p.rating)}</small></span><b>${number(p.balance)}　›</b></button>`).join('')||'Игрок не найден';
+        all.textContent='Все · '+number(d.total);
+        live.textContent='Онлайн · '+number(d.online);
+        if(!d.players.length&&offset){offset=Math.max(0,offset-20);find();return}
+        pager.hidden=!offset&&!d.more;
+        range.textContent=(offset+1)+'–'+(offset+d.players.length);
+        prev.disabled=!offset;next.disabled=!d.more;
+        list.innerHTML=d.players.map((p,i)=>`<button type="button" class="user42" data-index="${i}"><span>${esc(p.name)}<small class="status49 ${p.online?'live49':''}">● ${p.online?'Онлайн':'Офлайн'}</small><small>ID ${esc(p.id)} · Рейтинг ${number(p.rating)}</small><small>В клубе с ${date(p.joined)}</small></span><b>${number(p.balance)}　›</b></button>`).join('')||'Игрок не найден';
         list.querySelectorAll('button').forEach(button=>button.onclick=()=>{
+          detail=true;clearTimeout(wait);request++;pager.hidden=true;
           const p=d.players[button.dataset.index];
           list.innerHTML=`<p>${esc(p.name)} · ID ${esc(p.id)}</p>
             <small>Доступно · ${number(p.available)}　За столом · ${number(p.reserved)}</small>
@@ -139,8 +158,25 @@ const club24=(()=>{
         });
       });
     }
+    function filter(value){
+      onlineOnly=value;offset=0;
+      all.setAttribute('aria-pressed',String(!value));
+      live.setAttribute('aria-pressed',String(value));
+      find();
+    }
+    all.onclick=()=>filter(false);
+    live.onclick=()=>filter(true);
+    prev.onclick=()=>{offset=Math.max(0,offset-20);find()};
+    next.onclick=()=>{offset+=20;find()};
+    search.oninput=()=>{offset=0;request++;clearTimeout(wait);wait=setTimeout(find,180)};
+    function changed(){
+      if(detail||!list.isConnected||wait)return;
+      wait=setTimeout(()=>{wait=null;if(!detail)find()},350);
+    }
+    const channel=socket;
+    channel.on('presence:changed',changed);
+    stopPresence=()=>{clearTimeout(wait);channel.off('presence:changed',changed);stopPresence=()=>{}};
     find();
-    search.oninput=find;
   }
   function ledgerPanel(){
     const box=el('#ledger48'),log=el('#records48'),more=el('#more48');
@@ -252,6 +288,7 @@ const club24=(()=>{
   }
   const title=k=>({owner:'Админка · Игроки',reactions:'Реакции',invite:'Приглашение',chat:'Чат стола',profile:'Профиль'})[k];
   function open(k){
+    stopPresence();
     if(screen==="slots")reels48.pause();
     mode=k;
     panel.innerHTML=`<div class="head24"><strong>${title(k)}</strong>${action('close','Закрыть')}</div><section>Загрузка…</section><output></output>`;

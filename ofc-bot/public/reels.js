@@ -2,7 +2,7 @@
 const reels48=(()=>{
  const $=s=>document.querySelector(s);
  const themes=[['Косяк','Шишка','Бонг','Лист','Зажигалка','Золотая шишка'],['Вишня','Лимон','Персик','Виноград','Колокол','Семёрка']];
- const prizes=[4,6,10,16,30,75,100];
+ const prizes=[0,6,10,16,30,75,100];
  const bets=[1,5,10,25,50,100,250,500,1000];
  let classic=pref('slot-theme','classic')!=='green',cash=false,idx=2,auto=false,spinning=false,info=null,timer,gen=0;
  let faces=[0,5,2],message='Выберите ставку',until=0;
@@ -27,7 +27,9 @@ const reels48=(()=>{
  }
  function counters(stats,theme=classic){
    const names=themes[Number(theme)];
-   return `<div class="pays48">${prizes.map((x,i)=>`<div><span>${i?names[i-1]+' ×3':'Любая пара'}</span><b>×${x}</b><strong>${stats.counts[i]}</strong></div>`).join('')}</div>`;
+   const legacy=stats.counts[0]||0;
+   const rows=names.map((name,i)=>`<div><span class="triple49"><i aria-hidden="true">${symbol(i).repeat(3)}</i>${i===5?'Джекпот':name}</span><b>×${prizes[i+1]}</b><strong>${stats.counts[i+1]}</strong></div>`).join('');
+   return '<div class="labels49"><span>Комбинация</span><span>Выплата</span><span>Побед</span></div><div class="pays48">'+rows+'</div>'+(legacy?'<small>До обновления · побед за пары — '+legacy+'. Они сохранены в общем итоге.</small>':'');
  }
  function screenHTML(){
    return `<section class="slot48 ${classic?'classic48':''}">
@@ -43,7 +45,7 @@ const reels48=(()=>{
       <div class="buttons48"><button data-slot="spin">Крутить</button><button data-slot="auto">Авто</button></div>
     </div>
     <div id="counts48"></div>
-    <details><summary>Шансы и правила</summary><p>Одна линия. Два одинаковых символа из трёх дают ×4. Три одинаковых оплачиваются по таблице. Множитель включает ставку. Вероятность выигрыша 10%, расчётный возврат 95% на большой дистанции. Темы меняют только рисунки. Серия может закончиться в минусе.</p><p>Тренировка начинается с 1 000 фишек и пополняется при нуле. На балансе используются только виртуальные фишки профиля. Авто делает паузу на 10 секунд после победы. Стоп отменяет следующие вращения.</p></details>
+    <details><summary>Шансы и правила</summary><p>Одна линия. Выигрывают только три одинаковых символа. Пары не оплачиваются. Три семёрки или три золотые шишки дают джекпот ×100. Множитель включает ставку. Вероятность выигрыша 10%, расчётный возврат 95% на большой дистанции. Темы меняют только рисунки. Серия может закончиться в минусе.</p><p>Тренировка начинается с 1 000 фишек и пополняется при нуле. На балансе используются только виртуальные фишки профиля. Авто делает паузу на 10 секунд после победы. Стоп отменяет следующие вращения.</p></details>
     </section>`;
  }
  function amount(){return cash?info.available:info.demo||1000}
@@ -59,7 +61,7 @@ const reels48=(()=>{
    if(!info)return;
    const stats=info.modes[Number(cash)];
    $('#money48').textContent=amount().toLocaleString('ru-RU');
-   $('#counts48').innerHTML=`<div class="payline48">Вращений · ${stats.spins}　 Итог · ${signed22(stats.net)}</div><small>Комбинация　 /　 Выплата　 /　 Побед</small>`+counters(stats);
+   $('#counts48').innerHTML=`<div class="payline48">Вращений · ${stats.spins}　 Итог · ${signed22(stats.net)}</div>`+counters(stats);
  }
  function stop(){
    clearInterval(timer);auto=false;until=0;
@@ -118,7 +120,7 @@ const reels48=(()=>{
      faces=d.reels;
      info.modes[Number(cash)]=stats;
      if(cash)info.available=d.after;else info.demo=d.after;
-     message=d.delta>0?'×'+d.multiplier+'　Выигрыш +'+d.delta:'Ставка −'+d.bet;
+     message=d.delta>0?(d.index===6?'Джекпот! ':'')+'×'+d.multiplier+' · Выплата '+d.payout+' · +'+d.delta:'Ставка −'+d.bet;
      if(d.delta>0){confetti();haptic()}
      if(!cash&&!d.after){stop();message='Демо пополнено · 1 000'}
      schedule(d.delta>0);
@@ -146,5 +148,6 @@ const reels48=(()=>{
  window.addEventListener('pagehide',pause);
  return {screenHTML,mount,reset,pause,counters,rpc};
 })();
+
 
 

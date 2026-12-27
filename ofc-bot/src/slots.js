@@ -1,8 +1,9 @@
 'use strict';
 const {randomInt}=require('node:crypto');
 // 10 000 equally likely tickets. Multipliers include the stake.
-const pay=[4,6,10,16,30,75,100];
-const weights=[468,229,112,99,75,16,1];
+// Index zero is reserved for historical pair wins.
+const pay=[0,6,10,16,30,75,100];
+const weights=[0,600,245,110,38,6,1];
 function draw(ticket=randomInt(10000)){
   let index=-1;
   for(let i=0;i<weights.length;i++){
@@ -12,11 +13,9 @@ function draw(ticket=randomInt(10000)){
   let reels;
   if(index>0)reels=Array(3).fill(index-1);
   else{
-    const symbols=[0,1,2,3,4,5];
-    const take=()=>symbols.splice(randomInt(symbols.length),1)[0];
-    const a=take(),b=take();
-    reels=index===0?[a,a,a]:[a,b,take()];
-    if(index===0)reels[randomInt(3)]=b;
+    // Sample all non-winning triples without bias, including unmatched pairs.
+    do{reels=[randomInt(6),randomInt(6),randomInt(6)]}
+    while(reels[0]===reels[1]&&reels[1]===reels[2]);
   }
   return {index,reels,multiplier:pay[index]||0};
 }
