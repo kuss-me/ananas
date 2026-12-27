@@ -4,7 +4,7 @@ const club24=(()=>{
   panel.className='club24';
   document.body.append(panel);
   const el=sel=>panel.querySelector(sel);
-  const gameName=g=>g==='holdem'?'Холдем':'Ананас';
+  const gameName=g=>g==='blackjack'?'Блэкджек':g==='holdem'?'Холдем':'Ананас';
   const date=t=>new Date(t).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   const faces=list=>list.map(c=>(ranks[c.r]||c.r)+suits[c.s]).join(' ');
   const action=(key,title)=>`<button type="button" class="btn small" data-club="${key}">${title}</button>`;
@@ -17,17 +17,17 @@ const club24=(()=>{
   }
   panel.oncancel=close;
   function hand(h){
-    const hold=h.game==='holdem';
+    const hold=h.game==='holdem',bj=h.game==='blackjack';
     return `<details><summary>${gameName(h.game)}${h.wallet?' · Баланс':''} · №${h.num} · ${signed22(h.delta)}${h.pointValue?' очк. · '+signed22(h.results[h.seat].chips)+' фиш.':''}
       <small>${esc(h.title)} · #${h.code} · ${date(h.at)}</small></summary>
-      ${hold?`<p>Ваши карты · ${faces(h.cards)}<br>Стол · ${faces(h.board)||'—'}</p>`:''}
+      ${bj?'<p>'+(h.variant==='duel'?'Общий банк':'Дилер · '+faces(h.dealer))+'</p>':hold?`<p>Ваши карты · ${faces(h.cards)}<br>Стол · ${faces(h.board)||'—'}</p>`:''}
       ${h.pointValue?'<small>Фишек за очко · '+h.pointValue+'</small>':''}
       ${h.results.map((p,i)=>`<p>${esc(p.name)}${i===h.seat?' (вы)':''} · ${signed22(p.delta)}${h.pointValue?' очк. · '+signed22(p.chips)+' фиш.':''}
-        <small>${hold?'Вложено '+p.paid+(p.fold?' · фолд':''):
+        <small>${bj?p.hands.map(x=>faces(x.cards)+' · ставка '+x.bet).join(' / '):hold?'Вложено '+p.paid+(p.fold?' · фолд':''):
           [p.board.top,p.board.middle,p.board.bottom].map(faces).join(' / ')}</small></p>`).join('')}
       ${h.winners.map(w=>`<small>${esc(w.name)} · ${esc(w.label)} · ${w.amount}</small>`).join('')}
       <h4>Ходы</h4>
-      ${h.moves.map(m=>`<small>${hold?['Префлоп','Флоп','Тёрн','Ривер'][m.street]:'Раунд '+(m.street+1)}
+      ${h.moves.map(m=>`<small>${bj?(m.street?'Игра':'Ставки'):hold?['Префлоп','Флоп','Тёрн','Ривер'][m.street]:'Раунд '+(m.street+1)}
         · ${esc(m.name)} · ${esc(m.action)}${m.bet?' ('+m.bet+')':''}</small>`).join('')}
     </details>`;
   }
@@ -51,7 +51,7 @@ const club24=(()=>{
       <div><b>${count?number(rate)+'%':'—'}</b><small>Винрейт</small></div>
     </div>
     <small>Победа — раздача с положительным итогом. Винрейт учитывает все завершённые раздачи.</small>
-    <div class="switch42">${['holdem','pineapple'].map(g=>`<button data-stats="${g}">${gameName(g)}</button>`).join('')}</div>
+    <div class="switch42">${['holdem','pineapple','blackjack'].map(g=>`<button data-stats="${g}">${gameName(g)}</button>`).join('')}</div>
     <div id="metrics42"></div>`;
   }
   function showGame(stats,g){
@@ -62,17 +62,17 @@ const club24=(()=>{
     const target=el('#metrics42');
     const s=stats.find(x=>x.game===g);
     if(!s){target.innerHTML='<article>В этом режиме ещё нет завершённых раздач.</article>';return}
-    const hold=g==='holdem';
+    const bj=g==='blackjack',hold=g!=='pineapple';
     const rows=[['Столов',s.rooms],['Раздач',s.hands],['Винрейт',number(s.winRate)+'%'],
       ['Победы',s.wins],['Поражения',s.losses],['В ноль',s.draws],
-      ['Лучшая серия',s.streak],[hold?'Фолды':'Фолы',hold?s.folds:s.fouls],['Рекорд',signed22(s.best)]];
+      ['Лучшая серия',s.streak],bj?['Блэкджеки',s.combos[0].count]:[hold?'Фолды':'Фолы',hold?s.folds:s.fouls],['Рекорд',signed22(s.best)]];
     const total=s.combos.reduce((n,c)=>n+c.count,0);
     target.innerHTML=`<article>
       <div class="result42"><strong>${signed22(s.total)} ${hold?'фишек':'очков'}</strong>
       <small>В среднем ${signed22(Math.round(100*s.total/s.hands)/100)}</small></div>
       <div class="grid42">${rows.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
     </article><h3>Комбинации · ${number(total)}</h3>
-    <small>${hold?'Лучшая пятёрка от флопа до конца раздачи, если вы не сбросили карты.':'По одной комбинации на каждую линию. Раздачи с фолом исключены.'}</small>
+    <small>${bj?'После сплита каждая рука учитывается отдельно.':hold?'Лучшая пятёрка от флопа до конца раздачи, если вы не сбросили карты.':'По одной комбинации на каждую линию. Раздачи с фолом исключены.'}</small>
     <table class="counts42"><thead><tr><th>Комбинация</th>${hold?'<th>Доля</th>':'<th>Верх</th><th>Центр</th><th>Низ</th>'}<th>Всего</th></tr></thead>
     <tbody>${s.combos.slice().reverse().map(c=>{
       const pct=total?100*c.count/total:0;
@@ -142,6 +142,40 @@ const club24=(()=>{
     find();
     search.oninput=find;
   }
+  function ledgerPanel(){
+    const box=el('#ledger48'),log=el('#records48'),more=el('#more48');
+    let offset=0,loading=false;
+    const fetchNext=async()=>{
+      if(loading)return;
+      loading=true;more.disabled=true;
+      try{
+        const data=await reels48.rpc('wallet:ledger',{offset});
+        const names={admin:'Администратор',slots:'Автомат',blackjack:'Блэкджек',pineapple:'Ананас',holdem:'Холдем'};
+        const html=data.items.map(row=>`<article>
+          <div class="row between"><b>${names[row.game]||'Игра'}</b><b class="${row.delta>=0?'positive':'negative'}">${signed22(row.delta)}</b></div>
+          <small>${date(row.at)} ${row.code?' · #'+esc(row.code):''} ${esc(row.title||'')}</small>
+          <small>${row.bet!=null?'Ставка '+row.bet+' · ':''}${row.payout!=null?'Выплата '+row.payout:row.game==='admin'?(row.delta<0?'Списание':'Начисление'):row.delta>0?'Выигрыш':row.delta<0?'Проигрыш':'Возврат'}</small>
+        </article>`).join('');
+        log.insertAdjacentHTML('beforeend',html||(!offset?'Операций пока нет.':''));
+        offset+=data.items.length;more.hidden=!data.more;
+      }catch(e){toast(e.message)}
+      finally{loading=false;more.disabled=false}
+    };
+    box.ontoggle=()=>{if(box.open&&!offset)fetchNext()};
+    more.onclick=fetchNext;
+    const slotBox=el('#slotProfile48');
+    slotBox.ontoggle=async()=>{
+      if(!slotBox.open)return;
+      try{
+        const data=await reels48.rpc('slots:info');
+        slotBox.querySelector('div').innerHTML=data.modes.map((s,i)=>`<h3>${i?'Баланс':'Тренировка'} · ${s.spins} вращ.</h3>
+        <small>Итог ${signed22(s.net)} · Побед ${s.counts.reduce((a,b)=>a+b,0)}</small>
+        ${reels48.counters(s)}`).join('')+'<small>Обе темы используют общие счётчики.</small>';
+      }catch(e){toast(e.message)}
+    };
+  }
+
+
   function profile(before){
     const request=++page;
     socket.timeout(6000).emit('profile',{before},(err,d)=>{
@@ -155,6 +189,8 @@ const club24=(()=>{
         <small>В клубе с ${new Date(d.user.joined).toLocaleDateString('ru-RU')}</small></div></div>
         <small>Мой ID · ${esc(d.user.id)}</small>
         <article id="funds">${funds(d.wallet)}</article>
+        <details id="ledger48"><summary>История баланса</summary><div id="records48"></div><button class="btn small" id="more48">Ещё операции</button></details>
+        <details id="slotProfile48"><summary>Автомат · Счётчики побед</summary><div>Загрузка…</div></details>
         <div class="rating44"><b>Рейтинг · ${number(d.user.rating)}</b>
           <small>За раздачи между людьми с версии 2.4.4. Победа +10, проигрыш −5, минимум 0.</small>
         </div>
@@ -163,6 +199,7 @@ const club24=(()=>{
         ${d.badges.map(([title,hint,yes])=>`<div class="badge24 ${yes?'earned':''}">${yes?'◆':'◇'} ${title}<small>${hint}</small></div>`).join('')}
         </details><h3>История раздач</h3><div id="history24"></div>`;
       if(!before){
+        ledgerPanel();
         showGame(d.stats,d.stats.some(s=>s.game===game)?game:d.stats[0]?.game||game);
 
       }
@@ -215,6 +252,7 @@ const club24=(()=>{
   }
   const title=k=>({owner:'Админка · Игроки',reactions:'Реакции',invite:'Приглашение',chat:'Чат стола',profile:'Профиль'})[k];
   function open(k){
+    if(screen==="slots")reels48.pause();
     mode=k;
     panel.innerHTML=`<div class="head24"><strong>${title(k)}</strong>${action('close','Закрыть')}</div><section>Загрузка…</section><output></output>`;
     panel.showModal();
@@ -254,3 +292,4 @@ const club24=(()=>{
   return {open,close,receive,refresh,credited};
 })();
 boot();
+

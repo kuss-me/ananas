@@ -1,5 +1,6 @@
 'use strict';
 const {classify,statsQuery}=require('./statistics');
+const slots=require('./slots');
 const {Pool}=require('pg');
 const {archive,formatProfile,decodeRoom}=require('./store');
 
@@ -73,6 +74,22 @@ async function openPostgres(connection){
         SELECT player,coalesce(chips,delta) FROM ananas_hands WHERE wallet=1
       ) ledger GROUP BY player`)).rows;
     },
+    async ledger(id,offset){
+      await tail;
+      return slots.history((await pool.query(slots.ledger(true),[id,offset])).rows);
+    },
+    async slotStats(id){
+      await tail;
+      const rows=(await pool.query("SELECT wallet,ranks,count(*) n,sum(delta) net FROM ananas_hands WHERE game='slots' AND player=$1 GROUP BY wallet,ranks",[id])).rows;
+      const last=(await pool.query("SELECT details FROM ananas_hands WHERE game='slots' AND player=$1 AND wallet=0 ORDER BY seq DESC LIMIT 1",[id])).rows[0];
+      return {modes:slots.summary(rows),demo:last?JSON.parse(last.details).after:1000};
+    },
+    async spin(id,ref,d){
+      await tail;
+      return (await pool.query(`INSERT INTO ananas_hands(room,num,player,game,delta,details,ranks,wallet,chips)
+        SELECT $2,1,$3,'slots',$4::bigint,$5,$6,$7::integer,$8::bigint FROM (${guard}) g
+        ON CONFLICT(room,num,player) DO NOTHING`,[generation,'spin:'+ref,id,d.delta,JSON.stringify(d),d.index<0?'-':String(d.index),Number(d.wallet),d.wallet?d.delta:null])).rowCount;
+    },
     async resetRating(id,expected){
       await tail;
       const result=await pool.query(`UPDATE ananas_profiles SET rating=0
@@ -136,7 +153,7 @@ async function openPostgres(connection){
           ${statsQuery(true)}) s) stats,
         (SELECT json_agg(h ORDER BY h.seq DESC) FROM (
           SELECT seq,num,game,delta,details FROM ananas_hands WHERE player=$1
-          AND seq<$2 ORDER BY seq DESC LIMIT 11) h) history
+          AND ranks<>'!' AND game<>'slots' AND seq<$2 ORDER BY seq DESC LIMIT 11) h) history
         FROM ananas_profiles WHERE id=$1`,
         [id,Number.isSafeInteger(before)?before:Number.MAX_SAFE_INTEGER]);
       const {stats,history,...user}=row;

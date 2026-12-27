@@ -10,7 +10,8 @@ const play45=(()=>{
     for(const el of app.querySelectorAll('.table-layout .card:not(.blank),.bet21')){
       const seat=el.closest('[data-seat]');
       const hole=el.closest('.hole21');
-      const key=hole?'seat:'+seat.dataset.seat+':'+Array.from(hole.children).indexOf(el):
+      const bj=el.closest('.bj-felt');
+      const key=bj?'bj:'+(seat?.dataset.seat||'dealer')+':'+Array.from((seat||el.closest('.bj-dealer')).querySelectorAll('.card')).indexOf(el):hole?'seat:'+seat.dataset.seat+':'+Array.from(hole.children).indexOf(el):
         el.dataset.bet?'bet:'+el.dataset.bet:'face:'+el.dataset.face;
       const r=el.getBoundingClientRect();
       items.set(key,{el,r,zone:el.closest("[data-line]")?.dataset.line,...center(r),face:el.dataset.face,amount:el.dataset.bet&&el.textContent.trim()});
@@ -29,7 +30,7 @@ const play45=(()=>{
   }
   function animate(before){
     const next=snapshot();
-    const area=app.querySelector('.arena21,.ofc-table');
+    const area=app.querySelector('.arena21,.ofc-table,.bj-felt');
     if(!area||!motion())return;
     const origin=center(area.getBoundingClientRect());
     let n=0;

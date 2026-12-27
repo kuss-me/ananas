@@ -233,4 +233,98 @@ test('Telegram, invitations, recovery, chat and private history',{timeout:100000
   assert.equal(trained.user.rating,pb.user.rating);
   assert.equal(trained.wallet.balance,pb.wallet.balance);
   assert.equal(trained.items[0].rated,false);
+  await b.send('admin:finish');
+  await stop();
+  port=await start();
+  a=await connect(port,1);b=await connect(port,2);
+  for(const variant of ['dealer','duel']){
+    const funds=[];for(const c of [a,b])funds.push((await c.send('profile')).wallet.balance);
+    const settings={game:'blackjack',variant,stack:100,minBet:10,wallet:true,auto:false,timer:60};
+    const created=await a.send('create',settings);
+    assert.ok(created.ok);
+    assert.equal((await a.send('bot23:add',{level:'easy'})).ok,false);
+    const quote=await b.send('join',{code:created.code});
+    assert.equal(quote.variant,variant);
+    assert.ok((await b.send('join',{code:created.code,acceptTable:quote.table,acceptStack:100})).ok);
+    assert.ok((await a.send('start')).ok);
+    assert.ok((await a.send('action',{type:'bet',amount:10,version:a.state.version,code:created.code})).ok);
+    if(variant==='dealer'){
+      await stop();port=await start();
+      a=await connect(port,1);b=await connect(port,2);
+      await b.send('profile');
+      assert.equal(b.state.players[0].total,10);
+    }
+    await b.send('profile');
+    const stake=await b.send('action',{type:'bet',amount:10,version:b.state.version,code:created.code});
+    assert.ok(stake.ok,variant+' '+stake.error+' '+b.state.turnId+' '+b.state.version);
+    for(let i=0;i<3;i++){
+      await a.send('profile');
+      if(a.state.phase==='result')break;
+      const actor=a.state.turnId==='1'?a:b;
+      assert.ok((await actor.send('action',{type:'stand',version:a.state.version,code:created.code})).ok);
+    }
+    assert.equal(a.state.phase,'result');
+    for(const [i,c] of [a,b].entries()){
+      const profile=await c.send('profile');
+      const h=profile.items[0];
+      assert.equal(h.variant,variant);
+      assert.equal(h.rated,variant==='duel');
+      assert.equal(profile.wallet.balance,funds[i]+h.delta);
+      assert.equal(profile.wallet.reserved,100+h.delta);
+      assert.ok(profile.stats.some(s=>s.game==='blackjack'));
+    }
+    await a.send('admin:finish');
+  }
+
+  await stop();port=await start();
+  a=await connect(port,1);b=await connect(port,2);
+  const oldMoney=(await a.send('profile')).wallet.balance;
+  const beforeStats=(await a.send('profile')).stats;
+  const demo=await a.send('slots:spin',{wallet:false,bet:5,ref:crypto.randomUUID()});
+  assert.equal(demo.spin.after,1000+demo.spin.delta);
+  const request={wallet:true,bet:5,ref:crypto.randomUUID()};
+  const spin=await a.send('slots:spin',request);
+  assert.equal(spin.spin.after,oldMoney+spin.spin.delta);
+  assert.equal((await a.send('slots:spin',request)).ok,false);
+  assert.equal((await a.send('slots:spin',{...request,bet:-1})).ok,false);
+  const info=await a.send('slots:info');
+  assert.equal(info.modes[1].spins,1);
+  assert.equal(info.modes[0].spins,1);
+  assert.equal(info.demo,demo.spin.after);
+  assert.equal((await a.send('wallet:ledger')).items[0].game,'slots');
+  assert.deepEqual((await a.send('profile')).stats,beforeStats);
+  const solo=await a.send('create',{game:'blackjack',auto:false});
+  await a.send('bot23:add',{level:'easy'});
+  await a.send('start');
+  assert.ok((await a.send('leave:now',{code:solo.code,handNo:1})).ok);
+  assert.deepEqual((await a.send('profile')).stats,beforeStats);
+  const table=await a.send('create',{game:'holdem',wallet:true,stack:100,auto:false,timer:0});
+  const price=await b.send('join',{code:table.code});
+  await b.send('join',{code:table.code,acceptTable:price.table,acceptStack:100});
+  await a.send('start');
+  assert.equal(a.state.turnId,'1');
+  a.ws.close();
+  await new Promise(resolve=>setTimeout(resolve,300));
+  assert.equal(b.state.reconnect.length,1);
+  assert.ok(b.state.reconnect[0].until>Date.now()+26000);
+  a=await connect(port,1);await a.send('profile');
+  assert.equal(a.state.reconnect.length,0);
+  assert.equal(a.state.deadline,0);
+  assert.ok((await a.send('leave:now',{code:table.code,handNo:1})).ok);
+  assert.deepEqual((await a.send('profile')).stats,beforeStats);
+  assert.equal((await a.send('profile')).wallet.balance,spin.spin.after-5);
+  assert.equal((await a.send('wallet:ledger')).items[0].delta,-5);
+  await b.send('admin:finish');
+  const shared=await a.send('create',{game:'pineapple',timer:0,auto:false});
+  await b.send('join',{code:shared.code});await a.send('start');
+  assert.equal(a.state.turnId,'2');
+  await a.send('leave:now',{code:shared.code,handNo:1});
+  assert.ok((await a.send('create',{game:'blackjack'})).ok);
+  await b.send('leave:now',{code:shared.code,handNo:1});
+  await a.send('admin:finish');
+  await stop();port=await start();a=await connect(port,1);
+  assert.equal((await a.send('profile')).wallet.balance,spin.spin.after-5);
+  assert.equal((await a.send('slots:info')).demo,demo.spin.after);
 });
+
+

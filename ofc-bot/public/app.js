@@ -132,7 +132,7 @@ function send(event,data={}) {
             toast('Нужно '+res.buyIn+' фишек. Доступно '+res.available);
             return resolve(false);
           }
-          if(!confirm((res.pointValue?'Ананас · фишек за очко: '+res.pointValue+'. ':'Холдем. ')+'Взять за стол '+res.buyIn+' виртуальных фишек из '+res.available+'? Остаток вернётся при выходе.'))
+          if(!confirm((res.game==='blackjack'?'Блэкджек · '+bj47.dealer(res)+'. ':res.pointValue?'Ананас · фишек за очко: '+res.pointValue+'. ':'Холдем. ')+'Взять за стол '+res.buyIn+' виртуальных фишек из '+res.available+'? Остаток вернётся при выходе.'))
             return resolve(false);
           return resolve(send('join',{...data,acceptTable:res.table,acceptStack:res.buyIn}));
         }
@@ -176,6 +176,7 @@ function originalHeader() {
 }
 
 function originalHome() {
+  const bj=game==='blackjack';
   const hold=game==='holdem';
 
   return `<div class="home stack">
@@ -189,7 +190,7 @@ function originalHome() {
 
     <div class="tabs">
       <button data-action="pineapple"
-        class="${!hold?'selected':''}">🍍 Ананас</button>
+        class="${game==='pineapple'?'selected':''}">🍍 Ананас</button>
       <button data-action="holdem"
         class="${hold?'selected':''}">♠ Холдем</button>
     </div>
@@ -200,7 +201,7 @@ function originalHome() {
         ${!hold?card({r:13,s:'d'}):''}
         ${card({r:hold?14:12,s:'h'})}
       </div>
-      <h1>${hold?"Texas Hold'em":'Pineapple OFC'}</h1>
+      <h1>${bj?'Блэкджек':hold?"Texas Hold'em":'Pineapple OFC'}</h1>
       <div class="muted">
         ${hold?'2–10 игроков · No Limit':'2–3 игрока · Китайский покер'}
       </div>
@@ -235,6 +236,7 @@ function checkbox(name,title,checked=true) {
 }
 
 function createScreen() {
+  const bj=game==='blackjack';
   const hold=game==='holdem';
 
   return `<div class="home glass pad stack">
@@ -244,7 +246,7 @@ function createScreen() {
     </div>
 
     <div class="muted">
-      ${walletMode?(hold?'Холдем · Только живые игроки, без докупок.':'Ананас · Проиграть можно только фишки за столом. При нехватке фишек выигрыш делится пропорционально очкам.'):hold?"Texas Hold'em":'Китайский покер'}
+      ${bj?(walletMode?'Блэкджек · Виртуальные фишки с баланса. Только живые игроки и системный дилер.':'Блэкджек · Тренировочные фишки'):walletMode?(hold?'Холдем · Только живые игроки, без докупок.':'Ананас · Проиграть можно только фишки за столом. При нехватке фишек выигрыш делится пропорционально очкам.'):hold?"Texas Hold'em":'Китайский покер'}
     </div>
 
     <form id="creator" class="form">
@@ -252,9 +254,9 @@ function createScreen() {
         <input name="title" maxlength="32" value="Стол друзей">
       </label>
 
-      ${input('max','Количество мест',hold?6:3,2,hold?10:3)}
+      ${input('max','Количество мест',bj?4:hold?6:3,2,bj?6:hold?10:3)}
 
-      ${!hold&&walletMode?input('stack','Вход с баланса',1000,10,10000000)+
+      ${!bj&&!hold&&walletMode?input('stack','Вход с баланса',1000,10,10000000)+
         input('pointValue','Фишек за одно очко',1,1,100000):''}
       ${hold?`
         <div class="tabs">
@@ -272,7 +274,7 @@ function createScreen() {
 
         ${input('ante','Анте',0,0,100000)}
         ${walletMode?'':checkbox('rebuy','Разрешить докупку при нулевом стеке')}
-      `:checkbox('royalties','Учитывать роялти')}
+      `:bj?bj47.options():checkbox('royalties','Учитывать роялти')}
 
       <details open>
         <summary>Время и раздачи</summary>
@@ -317,6 +319,7 @@ function originalPreferences() {
 }
 
 function rules() {
+  if(game==='blackjack')return bj47.rules();
   return `<div class="home glass pad stack">
     <h2>${game==='holdem'?"Texas Hold'em":'Pineapple OFC'}</h2>
 
@@ -367,8 +370,9 @@ function lobby() {
     </div>
 
     <div class="glass pad">
-      <h3>${s.game==='holdem'?"Texas Hold'em":'Pineapple OFC'}</h3>
+      <h3>${s.game==='blackjack'?'Блэкджек · '+bj47.dealer(s):s.game==='holdem'?"Texas Hold'em":'Pineapple OFC'}</h3>
 
+      ${s.game==='blackjack'?'<span class="tag">Стек '+s.stack+' · Ставка '+s.minBet+'</span>':''}
       ${s.pointValue?`<span class="tag">Вход · ${s.stack}</span><span class="tag">Фишек за очко · ${s.pointValue}</span>`:''}
       <span class="tag">До ${s.max} игроков</span>
       <span class="tag">${s.timer?s.timer+' сек':'Без таймера'}</span>
@@ -391,7 +395,7 @@ function lobby() {
 
     ${state.host===me.id?
       btn('Начать игру','start','primary big',
-        state.players.length<2?'disabled':''):
+        state.players.length<2&&s.variant!=='dealer'?'disabled':''):
       '<div class="center muted">Ожидаем начала игры</div>'}
   </div>`;
 }
@@ -613,6 +617,7 @@ function results() {
 
   return `
     <h3>Итоги раздачи</h3>
+    ${state.result.cancelled?'<div class="center">Не хватило ставок. Фишки возвращены.</div>':''}
 
     ${state.result.winners.map(x=>`
       <div class="player-row">
@@ -645,18 +650,38 @@ function table() {
 
   return `<div class="table-layout">
 
-    ${hold?holdemTable():pineappleTable()}
+    ${state.settings.game==='blackjack'?bj47.table():hold?holdemTable():pineappleTable()}
 
     <div class="glass dock stack">
 
       ${state.phase==='result'?results():
-        hold?holdemControls():pineappleControls()}
+        state.settings.game==='blackjack'?bj47.controls():hold?holdemControls():pineappleControls()}
 
       ${awaitingLeave?'<div class="muted center">Выход после завершения раздачи</div>':''}
 
     </div>
   </div>`;
 }
+
+function immediate48(){
+  if(!state)return;
+  const r=state;
+  const dialog=document.createElement('dialog');
+  dialog.className='club24 exit48';
+  dialog.innerHTML=`<h3>Выйти из игры?</h3>
+    <p>Текущая раздача не попадёт в вашу статистику и рейтинг. Ранее завершённые раздачи сохранятся.</p>
+    ${r.settings.wallet?'<p>Уже поставленные фишки останутся в игре до расчёта. Итог отобразится в истории баланса.</p>':''}
+    <div class="actions"><button class="btn" id="stay48">Остаться</button><button class="btn red" id="now48">Выйти сразу</button></div>`;
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector('#stay48').onclick=()=>dialog.close();
+  dialog.querySelector('#now48').onclick=async()=>{
+    dialog.close();
+    if(state?.code===r.code)await send('leave:now',{code:r.code,handNo:r.handNo});
+  };
+  dialog.showModal();
+}
+
 
 function render() {
   if(!me) {
@@ -671,7 +696,8 @@ function render() {
 
   if(state) {
     content=state.phase==='lobby'?lobby():table();
-  } else if(screen==='create') content=createScreen();
+  } else if(screen==='slots')content=reels48.screenHTML();
+  else if(screen==='create') content=createScreen();
   else if(screen==='preferences') content=preferences();
   else if(screen==='rules') content=rules();
   else content=home();
@@ -680,9 +706,11 @@ function render() {
   app.classList.toggle('playing44',!!state&&state.phase!=='lobby');
   app.classList.toggle('pine44',state?.settings.game==='pineapple');
   app.classList.toggle('result44',state?.phase==='result');
-  app.innerHTML=header()+
+  app.innerHTML=(!state&&screen==='slots'?'':header())+
     (!online?'<div class="offline">Переподключение…</div>':'')+
     content;
+  if(state?.reconnect?.length&&online){const note=document.createElement('div');note.className='grace48';app.append(note)}
+  if(!state&&screen==='slots'&&online)reels48.mount();else reels48.reset();
   play45.update(before45);
 
   tick();
@@ -690,6 +718,8 @@ function render() {
 
 function tick() {
   const now=Date.now()+offset;
+  const grace=document.querySelector('.grace48');
+  if(grace&&state?.reconnect?.length)grace.textContent=state.reconnect.map(p=>p.name+' · переподключение '+Math.max(0,Math.ceil((p.until-now)/1000))+' с').join(' / ');
 
   document.querySelectorAll('[data-timer]').forEach(el=>{
     el.textContent=state?.deadline?
@@ -728,7 +758,9 @@ document.addEventListener('click',async e=>{
       render();
       break;
 
+    case 'slots':screen='slots';render();break;
     case 'holdem':
+    case 'blackjack':
     case 'pineapple':
       game=action;
       render();
@@ -780,7 +812,7 @@ document.addEventListener('click',async e=>{
       break;
 
     case 'leave':
-      if(confirm('Выйти из комнаты?')) await send('leave');
+      if(state?.phase==='playing')immediate48();else await send('leave');
       break;
 
     case 'share':
@@ -1161,13 +1193,13 @@ function header(){
   if(state){
     return `<header class="table-top21">
 
-      ${btn(icon21('back'),'leave','icon-button',
+      ${btn(state.phase==='playing'?'Выйти':icon21('back'),'leave',state.phase==='playing'?'small exitbutton48':'icon-button',
         'aria-label="Выйти"')}
 
       <div class="room-title21">
         <b>${esc(state.settings.title)}</b>
         <small>
-          ${state.settings.game==='holdem'?
+          ${state.settings.game==='blackjack'?'Блэкджек · '+bj47.dealer(state.settings):state.settings.game==='holdem'?
             "Texas Hold'em":
             'Pineapple OFC'}
           · #${state.code}
@@ -1202,6 +1234,7 @@ function header(){
 }
 
 function home(){
+  const bj=game==='blackjack';
 
   const hold=game==='holdem';
 
@@ -1230,7 +1263,7 @@ function home(){
       <div class="tabs">
 
         <button data-action="pineapple"
-          class="${!hold?'selected':''}">
+          class="${game==='pineapple'?'selected':''}">
           🍍 Ананас
         </button>
 
@@ -1238,10 +1271,12 @@ function home(){
           class="${hold?'selected':''}">
           ♠ Холдем
         </button>
+        <button data-action="blackjack" class="${bj?'selected':''}">♦ Блэкджек</button>
+        <button data-action="slots">🎰 Слоты</button>
 
       </div>
 
-      <div class="glass showcase21 ${hold?'hold':'pine'}">
+      <div class="glass showcase21 ${bj?'black47':hold?'hold':'pine'}">
 
         <div class="game-badge21">
           <span class="online-dot"></span>
@@ -1251,16 +1286,16 @@ function home(){
         <div class="floating-cards21">
           ${card({r:14,s:'s'})}
 
-          ${hold?
+          ${bj?card({r:13,s:'h'}):hold?
             card({r:14,s:'h'}):
             card({r:13,s:'d'})+card({r:12,s:'h'})}
         </div>
 
-        <h1>${hold?"Texas Hold'em":'Pineapple OFC'}</h1>
+        <h1>${bj?'Блэкджек':hold?"Texas Hold'em":'Pineapple OFC'}</h1>
 
         <div class="game-description21">
 
-          ${hold?
+          ${bj?'1–6 игроков · Дилер или дуэль':hold?
             '2–10 игроков · No Limit':
             '2–3 игрока · Китайский покер'}
 
@@ -2098,7 +2133,7 @@ createScreen=function(){
       </div>
     </details>
 
-    ${hold&&!walletMode?`
+    ${(hold||game==='blackjack')&&!walletMode?`
       <details class="section22">
         <summary>🪙 Управление докупками</summary>
 
@@ -2224,7 +2259,7 @@ results=function(){
 
   const mine=state.players.find(p=>p.id===me.id);
 
-  if(state.settings.game==='holdem'&&
+  if(state.settings.game!=='pineapple'&&
      state.settings.rebuy&&mine?.stack===0){
 
     html+=button22(
@@ -2259,7 +2294,7 @@ function statsText22(){
 
   for(const p of m.stats){
 
-    const result=state.settings.game==='holdem'&&
+    const result=state.settings.game!=='pineapple'&&
       state.phase==='playing'&&!p.left?
       'стек '+p.stack+', в банке '+p.committed:
       signed22(p.result)+(state.settings.pointValue?' очк. · '+signed22(p.stack-p.initial)+' фиш.':'');
@@ -2271,10 +2306,8 @@ function statsText22(){
 }
 
 function statsPane22(){
-
   const m=management22();
-
-  const hold=state.settings.game==='holdem';
+  const hold=state.settings.game!=='pineapple';
 
   return `
     <h2>Статистика сессии</h2>
@@ -2425,7 +2458,7 @@ function adminPane22(){
 
             <div class="muted">
               ${p.online?'В сети':'Не в сети'}
-              ${s.game==='holdem'?
+              ${s.game!=='pineapple'?
                 ' · '+p.stack+' фишек':''}
             </div>
 
@@ -2437,7 +2470,7 @@ function adminPane22(){
 
         <div class="member-actions22">
 
-          ${s.game==='holdem'&&!s.wallet?
+          ${s.game!=='pineapple'&&!s.wallet?
             button22(
               '＋ Фишки',
               'grant',
@@ -2948,12 +2981,12 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4.6')
+    .replace('v2.2','v2.4.9')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
 
   return original.replace(
     '<div class="glass join21">',
-    `<button type="button" class="btn walletPlay" data-action="wallet-screen">${game==="holdem"?"♠":"🍍"}　Игра на балансе</button>
+    `<button type="button" class="btn walletPlay" data-action="wallet-screen">${game==="blackjack"?"♦":game==="holdem"?"♠":"🍍"}　Игра на балансе</button>
     <button type="button"
       class="btn ai-quick23"
       data-b23="quick">
@@ -3171,7 +3204,7 @@ function quickPanel23(){
     <h2>🤖 Игра с ботами</h2>
 
     <div class="muted">
-      ${pine?'Ананас':'Холдем'} · Тренировка без изменения баланса и рейтинга.
+      ${game==='blackjack'?'Блэкджек':pine?'Ананас':'Холдем'} · Тренировка без изменения баланса и рейтинга.
     </div>
 
     <h3>Сложность</h3>
@@ -3180,9 +3213,9 @@ function quickPanel23(){
 
     <form class="form" id="quick-form23">
 
-      ${input('count23','Количество ботов',pine?1:3,1,pine?2:9)}
+      ${input('count23','Количество ботов',pine?1:3,game==='blackjack'?0:1,game==='blackjack'?5:pine?2:9)}
 
-      ${pine?checkbox('royalties23','Учитывать роялти'): `
+      ${game==='blackjack'?bj47.options(true):pine?checkbox('royalties23','Учитывать роялти'): `
       ${input('stack23','Стартовый стек',1000,10,10000000)}
 
       <div class="grid2">
@@ -3370,6 +3403,7 @@ document.addEventListener('submit',async e=>{
 
   const timer=Number(form.get('timer23'));
 
+  if(game==='blackjack'&&form.get('variant')==='duel'&&!count){toast('Для дуэли добавьте соперника');submit.disabled=false;return}
   if(sb>bb||stack<bb){
 
     toast('Проверьте стек и блайнды');
@@ -3386,6 +3420,7 @@ document.addEventListener('submit',async e=>{
   const created=await send('create',{
 
     game,
+    variant:form.get('variant'),minBet:form.get('minBet'),
     royalties:form.has('royalties23'),
     title:'Тренировка с ботами',
 
@@ -3418,6 +3453,7 @@ document.addEventListener('submit',async e=>{
 
   if(!created) return;
 
+  if(game==='blackjack'&&!count){await send('start');return}
   const filled=await send('bot23:fill',{
 
     level:difficulty23
@@ -3722,6 +3758,7 @@ observer23.observe(app,{
 });
 
 // END ANANAS CLIENT 23
+
 
 
 

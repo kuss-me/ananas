@@ -1,5 +1,6 @@
 'use strict';
 
+const slots=require('./slots');
 const {classify,statsQuery,summary}=require('./statistics');
 const {mkdirSync}=require('node:fs');
 const path=require('node:path');
@@ -51,6 +52,15 @@ function openStore(file){
 
   const changeRating=db.prepare('UPDATE profiles SET rating=max(0,rating+?) WHERE id=?');
   return {
+    ledger(id,offset){return slots.history(db.prepare(slots.ledger(false)).all(id,id,offset))},
+    slotStats(id){
+      const rows=db.prepare("SELECT wallet,ranks,count(*) n,sum(delta) net FROM hands WHERE game='slots' AND player=? GROUP BY wallet,ranks").all(id);
+      const last=db.prepare("SELECT details FROM hands WHERE game='slots' AND player=? AND wallet=0 ORDER BY seq DESC LIMIT 1").get(id);
+      return {modes:slots.summary(rows),demo:last?JSON.parse(last.details).after:1000};
+    },
+    spin(id,ref,d){
+      return insert.run('spin:'+ref,1,id,'slots',d.delta,JSON.stringify(d),d.index<0?'-':String(d.index),Number(d.wallet),d.wallet?d.delta:null).changes;
+    },
     resetRating(id,expected){
       return db.prepare('UPDATE profiles SET rating=0 WHERE id=? AND rating=?').run(id,expected).changes;
     },
@@ -72,7 +82,7 @@ function openStore(file){
       const user=db.prepare('SELECT * FROM profiles WHERE id=?').get(id);
       const stats=metrics.all(id);
       const history=db.prepare(`SELECT seq,num,game,delta,details FROM hands
-        WHERE player=? AND seq<? ORDER BY seq DESC LIMIT 11`)
+        WHERE player=? AND ranks<>'!' AND game<>'slots' AND seq<? ORDER BY seq DESC LIMIT 11`)
         .all(id,Number.isSafeInteger(before)?before:Number.MAX_SAFE_INTEGER);
       return formatProfile(user,stats,history);
     },
@@ -104,23 +114,23 @@ function openStore(file){
 }
 function archive(r,insert){
   const game=r.settings.game;
-  const hold=game==='holdem';
+  const hold=game==='holdem',bj=game==='blackjack';
   const at=Date.now();
-  const participants=r.players.filter(p=>!hold||p.cards.length);
-  const rated=participants.length>=2&&participants.every(p=>!p.bot23);
+  const participants=r.players.filter(p=>bj?p.hands.length:!hold||p.cards.length);
+  const rated=(!bj||r.settings.variant==='duel')&&participants.length>=2&&participants.every(p=>!p.bot23);
   const results=participants.map((p,i)=>({
     name:p.name,
-    delta:hold?p.stack-r.startBalances[p.id]:r.result.winners[i].amount,
+    delta:hold||bj?p.stack-r.startBalances[p.id]:r.result.winners[i].amount,
     ...(r.settings.wallet?{chips:p.stack-r.startBalances[p.id]}:{}),
-    ...(hold?{fold:p.fold,paid:p.total}:{board:p.board})
+    ...(bj?{hands:p.hands,paid:p.total}:hold?{fold:p.fold,paid:p.total}:{board:p.board})
   }));
   for(const [i,p] of participants.entries()){
-    if(p.bot23) continue;
-    const rating=rated?(results[i].delta>0?10:results[i].delta<0?-5:0):0;
-    const details={at,rated,pointValue:r.settings.pointValue,wallet:!!r.settings.wallet,title:r.settings.title,code:r.code,results,
+    if(p.bot23||p.abandon&&!r.settings.wallet) continue;
+    const rating=rated&&!p.abandon?(results[i].delta>0?10:results[i].delta<0?-5:0):0;
+    const details={at,rated,...(bj?{dealer:r.dealer,variant:r.settings.variant}:{}),pointValue:r.settings.pointValue,wallet:!!r.settings.wallet,title:r.settings.title,code:r.code,results,
       winners:r.result.winners,board:r.board||[],cards:p.cards,
       moves:r.moves24,seat:i};
-    insert.run(r.uid,r.handNo,p.id,game,results[i].delta,JSON.stringify(details),classify(game,details),Number(details.wallet),results[i].chips??null,rating);
+    insert.run(r.uid,r.handNo,p.id,game,results[i].delta,JSON.stringify(details),p.abandon?'!':classify(game,details),Number(details.wallet),results[i].chips??null,rating);
   }
 }
 
@@ -133,8 +143,10 @@ function formatProfile(user,stats,history){
   const badges=[
     ['За столом','Сыграть раздачу',count>0],
     ['В плюсе','Завершить раздачу в плюсе',stats.some(s=>s.wins)],
-    ['Две игры','Сыграть в обоих режимах',stats.length===2],
+    ['Две игры','Сыграть в двух режимах',stats.length>=2],
     ['Завсегдатай','Сыграть 25 раздач',count>=25],
+    ['Три стола','Сыграть во всех режимах',stats.length>=3],
+    ['Натуральный 21','Получить блэкджек',stats.some(s=>s.game==='blackjack'&&s.combos[0].count>0)],
     ['Сотня','Сыграть 100 раздач',count>=100]
   ];
   return {user,stats,badges,items,more};

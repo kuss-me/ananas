@@ -10,6 +10,10 @@ function rank(v){
 // One digit per valid line, in top/middle/bottom order for OFC.
 function classify(game,hand){
   const me=hand.results[hand.seat];
+  if(game==='blackjack')return me.hands.map(h=>{
+    const v=require('./blackjack').points(h.cards).value;
+    return v>21?'6':v<17?'7':v===21&&!h.split&&h.cards.length===2?'0':String(22-v);
+  }).join('');
   if(game==='holdem'){
     if(me.fold) return 'F';
     if(hand.board.length<3) return '-';
@@ -30,7 +34,7 @@ function statsQuery(postgres){
   return `WITH runs AS (
     SELECT game,room,delta,ranks,seq,
       sum(case when delta<=0 then 1 else 0 end) over(partition by game order by seq) as grp
-    FROM ${table} WHERE player=${player}
+    FROM ${table} WHERE player=${player} AND game<>'slots' AND ranks<>'!'
   ), scores AS (
     SELECT *,sum(case when delta>0 then 1 else 0 end) over(partition by game,grp) as streak
     FROM runs
@@ -47,7 +51,8 @@ function statsQuery(postgres){
 
 function summary(row){
   const {game,hands,rooms,wins,losses,folds,fouls,total,best,streak}=row;
-  const combos=names.map((name,i)=>{
+  const labels=game==='blackjack'?['Блэкджек','21','20','19','18','17','Перебор','До 17']:names;
+  const combos=labels.map((name,i)=>{
     const lines=[1,2,3].map(n=>Number(row['c'+n+'_'+i]));
     return {name,lines,count:lines[0]+lines[1]+lines[2]};
   });

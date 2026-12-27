@@ -6,6 +6,7 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {Server}=require('socket.io');
 
+const blackjack=require('./blackjack');
 const holdem=require('./holdem');
 const pineapple=require('./pineapple');
 
@@ -109,13 +110,17 @@ io.use((socket,next)=>{
 });
 
 const ownerId=local?'dev1':(process.env.ADMIN_TELEGRAM_ID||'').trim();
+const slots=require('./slots');
 const balances=new Map();
 const pendingAdjustments=new Set();
 const balance=id=>balances.get(id)||0;
 function wallet(id){
-  const r=userRoom(id);
-  const reserved=r?.settings.wallet?(r.phase==='playing'?
-    r.startBalances[id]:player22(r,id).stack):0;
+  let reserved=0;
+  for(const r of rooms.values()){
+    if(!r.settings.wallet)continue;
+    const p=r.players.find(p=>p.id===id);
+    if(p)reserved+=r.phase==='playing'?r.startBalances[id]:p.abandon?0:p.stack;
+  }
   return {balance:balance(id),reserved,available:balance(id)-reserved};
 }
 function requireOwner(id){
@@ -134,10 +139,41 @@ function afterSave(fn){
   else fn();
 }
 
+const reconnectTimers=new Map();
+function clearGrace(p){
+  clearTimeout(reconnectTimers.get(p));reconnectTimers.delete(p);
+  delete p.reconnectAt;
+}
+function grace(r,p){
+  if(p.online||p.bot23||p.abandon||reconnectTimers.has(p))return;
+  p.reconnectAt=Date.now()+30000;
+  reconnectTimers.set(p,setTimeout(()=>{
+    clearGrace(p);
+    if(p.online||rooms.get(r.code)!==r||!r.players.includes(p))return;
+    if(r.phase==='playing')detach(r,p);
+    else remove(r,p.id);
+  },30000));
+}
+function detach(r,p){
+  const id=p.id;
+  clearGrace(p);
+  if(!r.settings.wallet&&human23(r).every(x=>x===p||x.abandon)){
+    destroy(r);return;
+  }
+  p.abandon=p.leaving=true;
+  p.online=false;
+  membership.delete(id);
+  sendUser(id,'left',{});
+  if(r.host===id)r.host=r.players.find(x=>!x.bot23&&!x.leaving)?.id||id;
+  if(r.players[r.turn]===p||human23(r).every(x=>x.abandon))update(r);
+  else broadcast(r);
+}
+
+
 function freeze(r){
   clearTimeout(r.timer);
   clearTimeout(r.botTimer23);
-  if(r.deadline) r.remaining=Math.max(1000,r.deadline-Date.now());
+  if(r.deadline&&!r.players[r.turn]?.reconnectAt) r.remaining=Math.max(1000,r.deadline-Date.now());
   r.deadline=0;
   r.nextAt=0;
 }
@@ -145,9 +181,12 @@ function freeze(r){
 function resume(r){
   if(r.phase==='playing'){
     const p=r.players[r.turn];
+    clearTimeout(r.timer);
+    r.deadline=0;
     let ms=r.remaining;
     delete r.remaining;
-    if(!p.online) ms=Math.min(ms??8000,8000);
+    for(const seat of human23(r))grace(r,seat);
+    if(!p.online){r.remaining=ms;r.deadline=p.reconnectAt||0;broadcast(r);return}
     if(ms!=null){
       const version=r.version;
       r.deadline=Date.now()+ms;
@@ -160,7 +199,7 @@ function resume(r){
 }
 
 function beginHand(r){
-  const hold=r.settings.game==='holdem';
+  const hold=r.settings.game!=='pineapple';
   r.startBalances=Object.fromEntries(r.players.map(p=>[p.id,(hold||r.settings.wallet)?p.stack:p.score]));
   r.moves24=[];
   engine(r).begin(r);
@@ -174,7 +213,7 @@ function integer(v,min,max,fallback) {
 }
 
 function settings(raw) {
-  const game=raw.game==='pineapple'?'pineapple':'holdem';
+  const game=raw.game==='blackjack'?'blackjack':raw.game==='pineapple'?'pineapple':'holdem';
 
 
   if(raw.wallet===true) amount22(raw.stack,10,10000000);
@@ -189,7 +228,8 @@ function settings(raw) {
   return {
     game,
     title:String(raw.title||'Стол друзей').slice(0,32),
-    max:integer(raw.max,2,game==='holdem'?10:3,
+    ...(game==='blackjack'?{variant:raw.variant==='duel'?'duel':'dealer',minBet:amount22(raw.minBet??Math.min(10,stack),1,stack)}:{}),
+    max:integer(raw.max,2,game==='holdem'?10:game==='blackjack'?6:3,
       game==='holdem'?6:3),
     stack,sb,bb,ante,
     timer:integer(raw.timer,0,120,30),
@@ -212,7 +252,7 @@ function makeCode() {
 }
 
 function engine(r) {
-  return r.settings.game==='holdem'?holdem:pineapple;
+  return r.settings.game==='blackjack'?blackjack:r.settings.game==='holdem'?holdem:pineapple;
 }
 
 function userRoom(id) {
@@ -228,8 +268,8 @@ function sendUser(id,event,data) {
 function add(r,u) {
   if(r.settings.wallet&&pendingAdjustments.has(u.id))
     throw Error('Баланс обновляется, повторите вход');
-  if(r.settings.wallet&&balance(u.id)<r.settings.stack)
-    throw Error('Не хватает фишек. Для входа нужно '+r.settings.stack+', доступно '+balance(u.id));
+  if(r.settings.wallet&&wallet(u.id).available<r.settings.stack)
+    throw Error('Не хватает фишек. Для входа нужно '+r.settings.stack+', доступно '+wallet(u.id).available);
   if(r.players.length>=r.settings.max)
     throw Error('Нет свободных мест');
 
@@ -280,6 +320,7 @@ function publicState(r,id) {
     phase:r.phase,
     host:r.host,
     handNo:r.handNo,
+    reconnect:r.players.filter(x=>x.reconnectAt&&!x.online).map(x=>({name:x.name,until:x.reconnectAt})),
     turnId:r.phase==='playing'?r.players[r.turn]?.id:null,
     deadline:r.deadline||0,
     nextAt:r.nextAt||0,
@@ -290,24 +331,23 @@ function publicState(r,id) {
 }
 
 function broadcast(r) {
-  if(!hasOnlineHuman23(r)&&human23(r).some(p=>!p.leaving)) freeze(r);
+  if(!hasOnlineHuman23(r)&&human23(r).some(p=>!p.leaving)&&!r.players.some(p=>p.abandon)) freeze(r);
   store.persist(r);
   for(const p of r.players) {
-    if(!p.bot23)
+    if(!p.bot23&&!p.abandon)
       sendUser(p.id,'state',publicState(r,p.id));
   }
 }
 
 function destroy(r) {
+  for(const seat of r.players)clearGrace(seat);
   clearTimeout(r.botTimer23);
   clearTimeout(r.timer);
   store.remove(r.code);
   rooms.delete(r.code);
 
   for(const p of r.players) {
-    if(membership.get(p.id)===r.code)
-      membership.delete(p.id);
-    sendUser(p.id,'left',{});
+    if(membership.get(p.id)===r.code){membership.delete(p.id);sendUser(p.id,'left',{})}
   }
 }
 
@@ -316,13 +356,13 @@ function remove(r,id) {
 
   if(i<0) return;
 
+  clearGrace(r.players[i]);
   remember22(r,id);
   r.players.splice(i,1);
 
   if(i<=r.button) r.button--;
 
-  membership.delete(id);
-  sendUser(id,'left',{});
+  if(membership.get(id)===r.code){membership.delete(id);sendUser(id,'left',{})}
 
   if(!human23(r).length) {
     destroy(r);
@@ -339,6 +379,10 @@ function remove(r,id) {
 }
 
 function ready(r) {
+  if(r.settings.game==='blackjack'){
+    const seats=r.players.filter(p=>p.online&&p.stack>0&&!p.leaving);
+    return !r.result?.cancelled&&seats.some(p=>!p.bot23)&&seats.length>=(r.settings.variant==='duel'?2:1);
+  }
   if(r.settings.game==='holdem')
     return r.players.filter(x=>x.online&&x.stack>0).length>=2;
 
@@ -350,6 +394,11 @@ function update(r) {
   clearTimeout(r.timer);
 
   delete r.remaining;
+  // A detached seat never holds up a live table.
+  while(r.phase==='playing'&&(r.players[r.turn].abandon||human23(r).every(p=>p.abandon))){
+    if(r.settings.game==='holdem')holdem.action(r,r.players[r.turn].id,{type:'fold'});
+    else engine(r).automatic(r);
+  }
   r.version++;
   r.bankUsedTurn22=false;
   r.deadline=0;
@@ -359,6 +408,12 @@ function update(r) {
   if(r.phase==='playing') {
     const p=r.players[r.turn];
 
+    if(!p.online&&!p.leaving){
+      grace(r,p);
+      r.remaining=r.settings.timer?(p.fantasy?Math.max(90,r.settings.timer):r.settings.timer)*1000:undefined;
+      r.deadline=p.reconnectAt;
+      broadcast(r);return;
+    }
     const seconds=p.online?(p.fantasy&&r.settings.timer?Math.max(90,r.settings.timer):r.settings.timer):
       Math.min(8,r.settings.timer||8);
 
@@ -377,7 +432,7 @@ function update(r) {
             holdem.action(r,player.id,{
               type:player.bet>=r.price?'check':'fold'
             });
-          } else pineapple.automatic(r);
+          } else engine(r).automatic(r);
 
           update(r);
 
@@ -470,7 +525,7 @@ function initPlayer22(r,p) {
 }
 
 function statistics22(r) {
-  const hold=r.settings.game==='holdem';
+  const hold=r.settings.game!=='pineapple';
 
   const result=r.players.map(p=>{
     const initial=p.initial22??r.settings.stack;
@@ -527,8 +582,8 @@ function between22(r) {
 
 function grant22(r,p,amount,rebuy=false) {
   if(r.settings.wallet) throw Error('За этим столом нельзя создавать фишки');
-  if(r.settings.game!=='holdem')
-    throw Error('Фишки доступны только в холдеме');
+  if(r.settings.game==='pineapple')
+    throw Error('В этом режиме докупки недоступны');
 
   between22(r);
 
@@ -606,7 +661,7 @@ function timeExpired22(r,version) {
         type:player.bet>=r.price?'check':'fold'
       });
     } else {
-      pineapple.automatic(r);
+      engine(r).automatic(r);
     }
 
     update(r);
@@ -736,7 +791,7 @@ function events22(socket,id,on) {
 
     between22(r);
 
-    if(r.settings.game!=='holdem'||!r.settings.rebuy)
+    if(r.settings.game==='pineapple'||!r.settings.rebuy)
       throw Error('Докупки отключены');
 
     const p=player22(r,id);
@@ -955,7 +1010,7 @@ function addBot23(r,level){
 function botRebuy23(r){
 
   if(
-    r.settings.game!=='holdem'||
+    r.settings.game==='pineapple'||
     r.phase!=='result'||
     !r.settings.rebuy||
     r.extra22.approval
@@ -1112,7 +1167,8 @@ function scheduleBot23(r){
 
     try{
 
-      if(r.settings.game==='pineapple'){
+      if(r.settings.game==='blackjack'){blackjack.bot(r);update(r)}
+      else if(r.settings.game==='pineapple'){
         const moves=require('./ofc-bot').choose(p.board,p.cards,p.level23,r.settings.royalties);
         pineapple.action(r,p.id,{moves});
         update(r);
@@ -1121,8 +1177,8 @@ function scheduleBot23(r){
     }catch(e){
 
       console.error('Bot turn:',e);
-      if(r.settings.game==='pineapple'&&r.phase==='playing'&&r.version===version){
-        pineapple.automatic(r);
+      if(r.settings.game!=='holdem'&&r.phase==='playing'&&r.version===version){
+        engine(r).automatic(r);
         update(r);
       }
     }
@@ -1261,8 +1317,10 @@ io.on('connection',socket=>{
 
     if(p) {
       const wake=!hasOnlineHuman23(current);
+      const resumeTurn=current.phase==='playing'&&current.players[current.turn]===p&&!!p.reconnectAt;
+      clearGrace(p);
       Object.assign(p,user,{online:true,leaving:false});
-      if(wake||current.phase==='result') resume(current);
+      if(wake||resumeTurn||current.phase==='result') resume(current);
       else broadcast(current);
     }
   }
@@ -1315,6 +1373,39 @@ io.on('connection',socket=>{
       return {changed:!!changed};
     });
   });
+  on('wallet:ledger',raw=>store.ledger(id,amount22(raw.offset??0,0,100000000)));
+  on('slots:info',async()=>({...await store.slotStats(id),available:wallet(id).available,pay:slots.pay}));
+  on('slots:spin',async raw=>{
+    if(userRoom(id))throw Error('Сначала выйдите из комнаты');
+    if(pendingAdjustments.has(id))throw Error('Дождитесь предыдущей операции');
+    if(typeof raw.ref!=='string'||!/^[a-f0-9-]{36}$/.test(raw.ref)||typeof raw.wallet!=='boolean')throw Error('Неверный запрос');
+    const bet=amount22(raw.bet,1,1000);
+    if(![1,5,10,25,50,100,250,500,1000].includes(bet))throw Error('Ставка недоступна');
+    pendingAdjustments.add(id);
+    try{
+      const data=await store.slotStats(id);
+      const cash=raw.wallet;
+      const before=cash?wallet(id).available:data.demo||1000;
+      if(before<bet)throw Error('Недостаточно фишек. Уменьшите ставку');
+      const result=slots.draw(),payout=result.multiplier*bet,delta=payout-bet;
+      const d={...result,bet,delta,payout,after:before+delta,wallet:cash,at:Date.now(),classic:!!raw.classic};
+      if(!await store.spin(id,raw.ref,d))throw Error('Повторная прокрутка отклонена');
+      if(cash)balances.set(id,balance(id)+delta);
+      const stats=data.modes[Number(cash)];
+      stats.spins++;stats.net+=delta;
+      if(result.index>=0)stats.counts[result.index]++;
+      return {spin:d,stats};
+    }finally{pendingAdjustments.delete(id)}
+  });
+
+  on('leave:now',raw=>{
+    const r=userRoom(id);
+    if(!r)return;
+    if(raw.code!==r.code||raw.handNo!==r.handNo)throw Error('Раздача изменилась');
+    if(r.phase!=='playing'){remove(r,id);return}
+    detach(r,player22(r,id));
+  });
+
   on('wallet:search',raw=>{
     requireOwner(id);
     return Promise.resolve(store.search(String(raw.q||'').trim().slice(0,40)))
@@ -1364,7 +1455,7 @@ io.on('connection',socket=>{
     r.chat.push({id,name:user.name,text,at});
     r.chat=r.chat.slice(-100);
     store.persist(r);
-    for(const p of human23(r)) sendUser(p.id,'chat',{code:r.code,message:r.chat.at(-1)});
+    for(const p of human23(r))if(!p.abandon)sendUser(p.id,'chat',{code:r.code,message:r.chat.at(-1)});
   });
 
   on('create',raw=>{
@@ -1417,7 +1508,7 @@ io.on('connection',socket=>{
       throw Error('Комната закрыта администратором');
 
     if(r.settings.wallet&&(raw.acceptTable!==r.uid||raw.acceptStack!==r.settings.stack))
-      return {buyIn:r.settings.stack,table:r.uid,pointValue:r.settings.pointValue,available:balance(id)};
+      return {game:r.settings.game,variant:r.settings.variant,buyIn:r.settings.stack,table:r.uid,pointValue:r.settings.pointValue,available:wallet(id).available};
 
     if(r.password22){
       const password=String(raw.password||'').trim();
@@ -1473,7 +1564,7 @@ io.on('connection',socket=>{
       if(r.players[r.turn]===p) {
         if(r.settings.game==='holdem')
           holdem.action(r,id,{type:'fold'});
-        else pineapple.automatic(r);
+        else engine(r).automatic(r);
 
         update(r);
       } else broadcast(r);
@@ -1497,7 +1588,7 @@ io.on('connection',socket=>{
 
     socket.data.lastEmoji=Date.now();
 
-    for(const p of r.players)
+    for(const p of r.players)if(!p.abandon)
       sendUser(p.id,'emoji',{name:user.name,e:raw.e});
   });
 
@@ -1517,11 +1608,15 @@ io.on('connection',socket=>{
     const p=r.players.find(x=>x.id===id);
     p.online=false;
 
-    if(hasOnlineHuman23(r)&&r.phase==='playing' &&
-       r.players[r.turn]===p &&
-       (!r.deadline||r.deadline>Date.now()+8000)) {
-      update(r);
-    } else broadcast(r);
+    if(r.phase==='playing'){
+      grace(r,p);
+      if(r.players[r.turn]===p){
+        clearTimeout(r.timer);
+        r.remaining=r.deadline?Math.max(1000,r.deadline-Date.now()):undefined;
+        r.deadline=p.reconnectAt;
+      }
+    }
+    broadcast(r);
   });
 });
 
@@ -1542,11 +1637,17 @@ async function start(){
   for(const r of await store.restore()){
     freeze(r);
     rooms.set(r.code,r);
+    for(const p of r.players)delete p.reconnectAt;
+    if(r.phase==='playing'&&r.players.some(p=>p.abandon)){
+      for(const p of human23(r))if(!p.abandon){membership.set(p.id,r.code);grace(r,p)}
+      if(human23(r).every(p=>p.abandon))update(r);
+      continue;
+    }
     if(human23(r).every(p=>p.leaving)){
       destroy(r);
       continue;
     }
-    for(const p of human23(r)) membership.set(p.id,r.code);
+    for(const p of human23(r))if(!p.abandon)membership.set(p.id,r.code);
     for(const p of human23(r)){
       if(r.phase==='result'&&p.leaving) remove(r,p.id);
     }
@@ -1555,7 +1656,7 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.6 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.9 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }
@@ -1564,4 +1665,5 @@ start().catch(e=>{
   console.error('Ошибка запуска базы данных',code,databaseUrl?'Проверьте DATABASE_URL и доступность PostgreSQL':'Проверьте DB_PATH');
   process.exit(1);
 });
+
 
