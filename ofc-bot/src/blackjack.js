@@ -40,13 +40,13 @@ function log(r,p,action,bet){
   p.last=action;
   r.moves24?.push({street:r.street,name:p.name,action,bet});
 }
-function action(r,id,data){
+function action(r,id,data,automaticMove=false){
   const p=r.players[r.turn];
   if(r.phase!=='playing'||!p||p.id!==id)throw Error('Сейчас не ваш ход');
   const type=data.type;
   if(r.street===0){
     if(type==='skip'){
-      p.skip=true;log(r,p,'Пропуск');
+      p.skip=true;log(r,p,automaticMove?'Пропуск по таймеру':'Пропуск');
     }else{
       const bet=data.amount;
       const min=duel(r)?r.roundBet:Math.min(r.settings.minBet,p.stack);
@@ -82,7 +82,7 @@ function action(r,id,data){
   }else if(type==='hit'){
     h.cards.push(draw(r));log(r,p,'Ещё');
   }else if(type==='stand'){
-    h.done=true;log(r,p,'Стоп');
+    h.done=true;h.timedOut=automaticMove&&!p.leaving;log(r,p,h.timedOut?'Стоп по таймеру':'Стоп');
   }else throw Error('Действие недоступно');
   advance(r);
 }
@@ -97,12 +97,14 @@ function advance(r){
 function finish(r){
   const players=r.players.filter(active);
   const winners=[];
+  const dealerNatural=!duel(r)&&natural({cards:r.dealer});
   if(duel(r)){
     const best=Math.max(...players.map(p=>strength(p.hands[0])));
     const leaders=players.filter(p=>strength(p.hands[0])===best);
     const pot=players.reduce((s,p)=>s+p.total,0);
     leaders.forEach((p,i)=>{p.stack+=Math.floor(pot/leaders.length)+(i<pot%leaders.length?1:0)});
   }else{
+    if(dealerNatural)r.moves24?.push({street:1,name:'Дилер',action:'Блэкджек с раздачи'});
     while(points(r.dealer).value<17)r.dealer.push(draw(r));
     const dealer=strength({cards:r.dealer});
     for(const p of players)for(const h of p.hands){
@@ -113,14 +115,14 @@ function finish(r){
   }
   for(const p of players){
     const amount=p.stack-r.startBalances[p.id];
-    const label=p.hands.map(h=>natural(h)?'Блэкджек':strength(h)?String(strength(h)):'Перебор').join(' / ');
+    const label=p.hands.map(h=>natural(h)?'Блэкджек с раздачи':h.timedOut?strength(h)+' · Стоп по таймеру':strength(h)?String(strength(h)):'Перебор').join(' / ');
     winners.push({name:p.name,amount,label:label+' · '+(amount>0?'Победа':amount<0?'Поражение':'Ничья')});
   }
-  r.phase='result';r.result={winners};
+  r.phase='result';r.result={winners,dealerNatural};
 }
 function automatic(r){
   const p=r.players[r.turn];
-  action(r,p.id,{type:r.street?'stand':'skip'});
+  action(r,p.id,{type:r.street?'stand':'skip'},true);
 }
 function bot(r){
   const p=r.players[r.turn],level=p.level23;

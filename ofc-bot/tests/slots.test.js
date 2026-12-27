@@ -11,5 +11,5 @@ test('Slots · all 10,000 tickets match displayed combinations and payouts',()=>
     if(index===6)jackpots++;
     paid+=multiplier;
   }
-  assert.deepEqual([wins,paid,jackpots],[2000,9500,1]);
+  assert.deepEqual([wins,paid,jackpots],[1000,9500,1]);
 });

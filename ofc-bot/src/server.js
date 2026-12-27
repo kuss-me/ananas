@@ -1656,7 +1656,7 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.9 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.12 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }

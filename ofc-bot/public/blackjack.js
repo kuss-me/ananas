@@ -19,7 +19,7 @@ const bj47=(()=>{
     return `<div class="home glass pad stack"><h2>Блэкджек</h2>
       <p>Наберите до 21 очка. Туз даёт 1 или 11, картинки — 10. Туз и десятка или картинка с раздачи дают блэкджек. Он сильнее обычного 21.</p>
       <h3>Против дилера</h3>
-      <p>Дилер-бот не занимает место. Он добирает до 17 и останавливается на любых 17. Шесть колод перемешиваются перед каждой раздачей. Победа оплачивается 1 к 1, блэкджек — 3 к 2 с округлением вниз. При равенстве ставка возвращается. Перебор всегда проигрывает.</p>
+      <p>Если у дилера сразу блэкджек, карты открываются без добора. При своих 21 добирать нельзя. Дилер-бот не занимает место. Он добирает до 17 и останавливается на любых 17. Шесть колод перемешиваются перед каждой раздачей. Победа оплачивается 1 к 1, блэкджек — 3 к 2 с округлением вниз. При равенстве ставка возвращается. Перебор всегда проигрывает.</p>
       <p>Удвоение даёт одну карту. Пару одного ранга можно разделить один раз за вторую ставку. Разделённым тузам дают по карте. После сплита 21 оплачивается как обычная победа.</p>
       <h3>Друг против друга</h3>
       <p>У всех одна ставка, ограниченная наименьшим стеком. Руки закрыты до вскрытия. Лучшая рука забирает банк. При равенстве победители делят его поровну, остаток идёт по порядку мест. Если у всех перебор, ставки возвращаются. Удвоения и сплита нет.</p>
@@ -57,6 +57,17 @@ const bj47=(()=>{
       <div class="bj-seats">${others.map(p=>seat(p)).join('')||'<span class="bj-print">BLACKJACK<br>3 ∶ 2</span>'}</div>
       ${seat(mine,true)}</div>`;
   }
+  function reason(mine){
+    if(state.result.cancelled)return '';
+    const h=mine.hands?.[0];
+    const natural=h&&!h.split&&h.cards.length===2&&h.value===21;
+    let text='';
+    if(!h)text=mine.last||'Вы не участвовали в раздаче';
+    else if(state.result.dealerNatural)text=natural?'Два блэкджека с раздачи · ставка возвращена':'У дилера блэкджек с двух карт. Добора нет.';
+    else if(natural)text='У вас блэкджек с двух карт. Добор не нужен.';
+    else if(mine.hands.some(x=>x.timedOut))text='Время хода истекло. Сервер выбрал «Стоп».';
+    return text?'<div class="bj-reason">'+esc(text)+'</div>':'';
+  }
   function controls(){
     const mine=state.players.find(p=>p.id===me.id);
     const current=state.players.find(p=>p.id===state.turnId);
@@ -67,24 +78,39 @@ const bj47=(()=>{
     return `<div class="turn45"><b>${caption}</b><span data-timer class="timer"></span></div>
       ${!turn?`<div class="center muted">${dealer(state.settings)} · №${state.handNo} · ${state.street?'Розыгрыш':'Ставки'}</div>`:
       state.street?`<div class="actions">
-        ${btn('Ещё','bj-hit','green')}${btn('Стоп','bj-stand','red')}</div>
+        ${btn('Взять карту','bj-hit','green')}${btn('Стоп','bj-stand','red')}</div>
         ${!duel?`<div class="actions">${btn('Удвоить','bj-double','',state.canDouble?'':'disabled')}${btn('Сплит','bj-split','',state.canSplit?'':'disabled')}</div>`:''}`:`
-        ${duel?'':`<div class="bj-stake"><input id="bjRange" aria-label="Ставка" type="range" min="${min}" max="${mine.stack}" value="${min}" step="1">
+        ${duel?'':`<div class="bj-stake"><input id="bjRange" aria-label="Ставка с шагом 5" type="range" min="${min}" max="${min+5*Math.ceil((mine.stack-min)/5)}" value="${min}" step="5" aria-valuetext="${min}">
           <input id="bjNumber" aria-label="Сумма" type="number" min="${min}" max="${mine.stack}" value="${min}" inputmode="numeric"></div>`}
         <div class="actions">${btn('Пропустить','bj-skip')}${btn('Ставка '+min,'bj-bet','primary')}</div>`}`;
   }
   document.addEventListener('input',e=>{
     if(!['bjRange','bjNumber'].includes(e.target.id))return;
-    document.getElementById(e.target.id==='bjRange'?'bjNumber':'bjRange').value=e.target.value;
-    document.querySelector('[data-action="bj-bet"]').textContent='Ставка '+e.target.value;
+    const range=document.getElementById('bjRange');
+    const amount=document.getElementById('bjNumber');
+    if(e.target===range)amount.value=Math.min(Number(range.value),Number(amount.max));
+    else range.value=amount.value===amount.max?range.max:amount.value;
+    range.setAttribute('aria-valuetext',amount.value);
+    document.querySelector('[data-action="bj-bet"]').textContent='Ставка '+amount.value;
   });
+  let lastBet=null;
   document.addEventListener('click',e=>{
     const action=e.target.closest('[data-action]')?.dataset.action;
     if(!action?.startsWith('bj-')||state?.settings.game!=='blackjack')return;
     const type=action.slice(3);
     const input=document.getElementById('bjNumber');
     if(type==='bet'&&input&&(!input.value||!input.reportValidity()))return;
+    // The next action row can appear directly underneath a second tap on Bet.
+    if(type==='bet'){
+      lastBet={at:performance.now(),x:e.clientX,y:e.clientY,hand:state.handNo,code:state.code};
+    }else if(lastBet&&lastBet.hand===state.handNo&&lastBet.code===state.code&&
+      e.detail&&performance.now()-lastBet.at<500&&Math.hypot(lastBet.x-e.clientX,lastBet.y-e.clientY)<40){
+      lastBet=null;
+      toast('Ставка принята. Выберите действие.');
+      return;
+    }
     move({type,amount:type==='bet'?Number(input?.value??state.roundBet):undefined});
   });
-  return {table,controls,rules,options,dealer};
+  return {table,controls,rules,options,dealer,reason};
 })();
+

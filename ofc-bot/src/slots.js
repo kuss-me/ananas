@@ -1,8 +1,8 @@
 'use strict';
 const {randomInt}=require('node:crypto');
 // 10 000 equally likely tickets. Multipliers include the stake.
-const pay=[2,3,5,8,15,50,100];
-const weights=[945,488,250,162,120,34,1];
+const pay=[4,6,10,16,30,75,100];
+const weights=[468,229,112,99,75,16,1];
 function draw(ticket=randomInt(10000)){
   let index=-1;
   for(let i=0;i<weights.length;i++){

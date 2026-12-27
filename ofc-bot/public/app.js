@@ -617,6 +617,7 @@ function results() {
 
   return `
     <h3>Итоги раздачи</h3>
+    ${state.settings.game==='blackjack'?bj47.reason(mine):''}
     ${state.result.cancelled?'<div class="center">Не хватило ставок. Фишки возвращены.</div>':''}
 
     ${state.result.winners.map(x=>`
@@ -2981,7 +2982,7 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4.9')
+    .replace('v2.2','v2.4.12')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
 
   return original.replace(

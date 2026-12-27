@@ -63,3 +63,33 @@ test('Blackjack · 200 rounds, dealer and player tables, all bot levels',()=>{
     else assert.ok(bj.points(r.dealer).value>=17);
   }
 });
+
+test('First round offers hit even on 20, including when all chips were bet',()=>{
+  for(const mode of ['dealer','duel']){
+    const r=room(mode==='dealer'?1:2,mode);
+    r.deck=Array.from({length:20},()=>({r:10,s:'h'}));
+    act(r,'bet',mode==='dealer'?100:10);
+    if(mode==='duel')act(r,'bet');
+    assert.equal(r.phase,'playing');
+    assert.equal(r.turn,0);
+    assert.equal(bj.view(r,'0').players[0].hands[0].value,20);
+    act(r,'hit');
+    assert.equal(r.players[0].hands[0].cards.length,3);
+  }
+});
+test('Repeated hit on first hand until 21 and explicit timeout reason',()=>{
+  const r=room();
+  r.deck=Array.from({length:20},()=>({r:7,s:'c'}));
+  act(r,'bet');act(r,'hit');
+  assert.equal(r.phase,'result');
+  assert.equal(r.players[0].hands[0].cards.length,3);
+  const a=fixture([9,7]);bj.automatic(a);
+  assert.match(a.result.winners[0].label,/таймеру/);
+});
+test('Dealer natural is reported separately from an ordinary 21',t=>{
+  for(const ranks of [[14,10],[7,7,7]]){
+    const r=fixture([9,7],ranks);
+    act(r,'stand');
+    assert.equal(r.result.dealerNatural,ranks.length===2);
+  }
+});
