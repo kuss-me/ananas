@@ -75,6 +75,7 @@ function telegram(raw) {
 
   return {
     id:String(u.id),
+    username:u.username||'',
     name:[u.first_name,u.last_name].filter(Boolean)
       .join(' ').slice(0,28)||'Игрок',
     photo:typeof u.photo_url==='string' &&
@@ -110,6 +111,10 @@ io.use((socket,next)=>{
 });
 
 const ownerId=local?'dev1':(process.env.ADMIN_TELEGRAM_ID||'').trim();
+const bot=require('./telegram').install(app,{
+  token,ownerId,enabled:!local&&/^\d+:[\w-]+$/.test(token),
+  base:process.env.PUBLIC_APP_URL?.trim()||process.env.RENDER_EXTERNAL_URL
+});
 const slots=require('./slots');
 const balances=new Map();
 const pendingAdjustments=new Set();
@@ -1304,11 +1309,16 @@ io.on('connection',socket=>{
   const user=socket.data.user;
   const id=user.id;
 
-  store.identify(user);
+  const firstVisit=store.identify(user);
   socket.join('u:'+id);
 
   connections.set(id,(connections.get(id)||0)+1);
-  if(ownerId&&connections.get(id)===1)sendUser(ownerId,'presence:changed',{});
+  if(connections.get(id)===1){
+    if(ownerId)sendUser(ownerId,'presence:changed',{});
+    const count=connections.size;
+    Promise.resolve(firstVisit).then(first=>bot.entered(user,first,count))
+      .catch(()=>console.warn('Telegram · не удалось уведомить о входе'));
+  }else Promise.resolve(firstVisit).catch(()=>{});
   afterSave(()=>socket.emit('hello',{...user,admin:id===ownerId}));
 
   const current=userRoom(id);
@@ -1605,6 +1615,7 @@ io.on('connection',socket=>{
     }
 
     connections.delete(id);
+    bot.left(id);
     if(ownerId)sendUser(ownerId,'presence:changed',{});
 
     const r=userRoom(id);
@@ -1661,7 +1672,8 @@ async function start(){
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
   server.listen(port,local?'127.0.0.1':'0.0.0.0',()=>{
-    console.log('ANANAS 2.4.13 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    console.log('ANANAS 2.4.14 · '+(databaseUrl?'PostgreSQL':'SQLite')+' · порт '+server.address().port);
+    void bot.start();
     if(local) console.log('http://127.0.0.1:'+server.address().port+'/?dev=1');
   });
 }

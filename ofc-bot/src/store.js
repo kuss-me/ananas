@@ -45,6 +45,7 @@ function openStore(file){
     }catch(error){db.exec('ROLLBACK');throw error}
   }
   const metrics=db.prepare(statsQuery(false));
+  const known=db.prepare('SELECT 1 FROM profiles WHERE id=?');
   const upsert=db.prepare(`INSERT INTO profiles(id,name,photo,joined) VALUES(?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,photo=excluded.photo`);
   const save=db.prepare('INSERT OR REPLACE INTO rooms VALUES(?,?)');
@@ -81,7 +82,7 @@ function openStore(file){
       return db.prepare(`INSERT OR IGNORE INTO credits(ref,admin,player,amount,at,direction)
         SELECT ?,?,id,?,?,? FROM profiles WHERE id=?`).run(ref,admin,amount,Date.now(),direction,id).changes;
     },
-    identify(u){upsert.run(u.id,u.name,u.photo,Date.now())},
+    identify(u){const first=!known.get(u.id);upsert.run(u.id,u.name,u.photo,Date.now());return first},
     profile(id,before){
       const user=db.prepare('SELECT * FROM profiles WHERE id=?').get(id);
       const stats=metrics.all(id);

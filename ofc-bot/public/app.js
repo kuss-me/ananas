@@ -2982,7 +2982,7 @@ function botButton23(text,action,extra='',attrs=''){
 home=function(){
 
   const original=previousHome23()
-    .replace('v2.2','v2.4.13')
+    .replace('v2.2','v2.4.14')
     .replace('ROOM MANAGEMENT','CLUB EDITION');
 
   return original.replace(

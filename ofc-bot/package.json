@@ -1,6 +1,6 @@
 {
   "name": "ananas-poker",
-  "version": "2.4.13",
+  "version": "2.4.14",
   "private": true,
   "description": "ANANAS Telegram Poker",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node src/dev.js",
-    "test": "node --test tests/engine.test.js tests/ai23.test.js tests/integration.test.js tests/statistics.test.js tests/odds45.test.js tests/fantasy.test.js tests/blackjack.test.js tests/slots.test.js"
+    "test": "node --test tests/engine.test.js tests/ai23.test.js tests/integration.test.js tests/statistics.test.js tests/odds45.test.js tests/fantasy.test.js tests/blackjack.test.js tests/slots.test.js tests/telegram.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",

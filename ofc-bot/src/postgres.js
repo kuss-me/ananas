@@ -56,11 +56,13 @@ async function openPostgres(connection){
     tail=tail.then(async()=>{
       const result=await pool.query(sql,params);
       if(!result.rowCount) throw Error('writer changed');
+      return result.rows[0];
     });
     tail.catch(()=>{
       console.error('PostgreSQL: сохранение не подтверждено или сервер заменён. Остановка.');
       process.exit(1);
     });
+    return tail;
   }
   return {
     flush:()=>tail,
@@ -114,9 +116,10 @@ async function openPostgres(connection){
       return result.rowCount;
     },
     identify(u){
-      queue(`INSERT INTO ananas_profiles(id,name,photo,joined) SELECT $2,$3,$4,$5::bigint FROM (${guard}) g
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name,photo=excluded.photo`,
-        [generation,u.id,u.name,u.photo,Date.now()]);
+      return queue(`WITH saved AS (INSERT INTO ananas_profiles(id,name,photo,joined) SELECT $2,$3,$4,$5::bigint FROM (${guard}) g
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,photo=excluded.photo RETURNING id)
+        SELECT NOT EXISTS(SELECT 1 FROM ananas_profiles WHERE id=$2) AS fresh FROM saved`,
+        [generation,u.id,u.name,u.photo,Date.now()]).then(row=>row.fresh);
     },
     persist(r){
       const {timer,botTimer23,requests,...data}=r;
